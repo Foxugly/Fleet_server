@@ -213,7 +213,10 @@ def test_before_send_span_masks_name_and_attributes():
 @pytest.mark.parametrize("sentry", [1.0], indirect=True)
 def test_before_send_span_runs_on_real_spans(sentry):
     with sentry_sdk.start_span(
-        name="job ?token=abc", attributes={"api_key": "k", "n": 1}
+        # Sentinels that cannot occur by chance in span data: a short one like
+        # "abc" matched the release (the git SHA) and failed a main deploy.
+        name="job ?token=tok-SENTINEL-x9",
+        attributes={"api_key": "key-SENTINEL-y7", "n": 1},
     ):
         pass
     sentry_sdk.get_client().flush(timeout=2)
@@ -225,7 +228,7 @@ def test_before_send_span_runs_on_real_spans(sentry):
     ]
     assert spans, "no span envelope captured"
     text = repr(spans)
-    assert "abc" not in text and "'k'" not in text
+    assert "SENTINEL" not in text
     assert "[Filtered]" in text
 
 
