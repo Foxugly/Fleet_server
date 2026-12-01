@@ -83,6 +83,7 @@ def _patch(monkeypatch, tmp_path, outputs, calls):
     monkeypatch.setattr(box, "MEMINFO", mem)
     monkeypatch.setattr(box, "REBOOT_REQUIRED", tmp_path / "reboot-required")
     monkeypatch.setattr(box, "REBOOT_PKGS", tmp_path / "reboot-required.pkgs")
+    monkeypatch.setattr(box, "NEEDRESTART", tmp_path / "needrestart")
 
 
 def _ok():
@@ -148,3 +149,39 @@ def test_stderr_is_logged_not_stored(monkeypatch, tmp_path, caplog):
             box.collect_box()
     assert str(ei.value) == "apt exited 100"
     assert "secret-detail" in caplog.text
+
+
+def test_parse_needrestart():
+    data = box.parse_needrestart(fx("needrestart.txt"))
+    assert data == {
+        "services": [
+            "nginx.service",
+            "postgresql@16-main.service",
+            "tm-gunicorn.service",
+        ],
+        "kernel": "current",
+    }
+
+
+def test_parse_needrestart_drops_odd_names_and_maps_kernel():
+    lines = [
+        "NEEDRESTART-KSTA: 3",
+        "NEEDRESTART-SVC: ok.service",
+        "NEEDRESTART-SVC: ok.service",
+        "NEEDRESTART-SVC: bad name; rm -rf /",
+        "NEEDRESTART-SVC: `x`.service",
+    ]
+    data = box.parse_needrestart("\n".join(lines))
+    assert data == {"services": ["ok.service"], "kernel": "pending"}
+    assert box.parse_needrestart("NEEDRESTART-KSTA: 0")["kernel"] == "unknown"
+    assert box.parse_needrestart("") == {"services": [], "kernel": "unknown"}
+
+
+def test_collect_box_needrestart(monkeypatch, tmp_path):
+    _patch(monkeypatch, tmp_path, _ok(), [])
+    assert box.collect_box()["needrestart"] is None  # timer not installed
+    (tmp_path / "needrestart").write_text(fx("needrestart.txt"))
+    data = box.collect_box()["needrestart"]
+    assert data["services"][0] == "nginx.service"
+    assert data["kernel"] == "current"
+    assert data["checked_at"].endswith("+00:00")

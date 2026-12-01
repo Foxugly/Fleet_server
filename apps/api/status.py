@@ -183,11 +183,15 @@ def _deps(data: dict[str, Any]) -> Verdict:
 def _box(data: dict[str, Any]) -> Verdict:
     apt = data.get("apt") or []
     failed = data.get("failed_units") or []
-    reboot = bool(data.get("reboot_required"))
+    # Absent (older snapshots, timer not installed) = nothing known to restart.
+    needrestart = data.get("needrestart") or {}
+    restart = needrestart.get("services") or []
+    # A newer kernel waiting to boot is a reboot, reboot-required file or not.
+    reboot = bool(data.get("reboot_required")) or needrestart.get("kernel") == "pending"
     used = (data.get("disk") or {}).get("used_pct") or 0
     security = [p for p in apt if p.get("security")]
     red = bool(failed) or bool(security) or used >= DISK_RED_PCT
-    count = len(apt) + len(failed) + (1 if reboot else 0)
+    count = len(apt) + len(failed) + len(restart) + (1 if reboot else 0)
     reasons: list[Reason] = []
     if failed:
         reasons.append(_reason("failed_units", n=len(failed)))
@@ -199,6 +203,8 @@ def _box(data: dict[str, Any]) -> Verdict:
         reasons.append(_reason("updates", n=len(apt) - len(security)))
     if reboot:
         reasons.append(_reason("reboot_required"))
+    if restart:
+        reasons.append(_reason("restart_pending", n=len(restart)))
     return _verdict(red, count, reasons)
 
 

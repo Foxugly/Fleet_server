@@ -133,6 +133,13 @@ Pure logic in `apps/api/status.py`: red for a failing health check, TLS verifica
 failure or under 14 days left, disk at 90% or more, critical/high findings; orange for
 other findings; green when clean; `stale` and `error` when data is old or collection failed.
 
+Box: red for a failed unit, a security update or a full disk; orange for other apt
+updates, a pending reboot (`/var/run/reboot-required`, or a newer kernel per needrestart) and
+services still running replaced libraries (`restart_pending`). That last list needs root: the
+collector only reads `/var/lib/fleet-box/needrestart`, written by root's `fleet-needrestart`
+timer (every 15 min and after each dpkg run; sources in foxugly-ops `tools/needrestart/`).
+No file (timer not installed) = `needrestart: null`, nothing counted.
+
 Blocked updates: the deps collector marks an outdated item `blocked_by` when an installed
 package holds it back, i.e. its constraint on the item accepts the current version but not
 the latest (e.g. `typescript` 7 while `@angular/compiler-cli` 22 declares `>=6.0 <6.1`).

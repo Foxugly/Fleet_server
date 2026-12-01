@@ -111,6 +111,14 @@ def test_sentry_deps_box_reasons() -> None:
         "params": {"pct": 95},
     }
     assert box("b4", reboot_required=True) == {"code": "reboot_required", "params": {}}
+    assert box(
+        "b6", needrestart={"services": ["a.service", "b.service"], "kernel": "current"}
+    ) == {"code": "restart_pending", "params": {"n": 2}}
+    # A pending kernel reads as a reboot even without /var/run/reboot-required.
+    assert box("b7", needrestart={"services": [], "kernel": "pending"}) == {
+        "code": "reboot_required",
+        "params": {},
+    }
     assert box("b5", apt=[{"security": False}, {"security": False}]) == {
         "code": "updates",
         "params": {"n": 2},
