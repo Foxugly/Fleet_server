@@ -10,6 +10,6 @@ gunicorn>=27,<28
 sentry-sdk>=3.0.0,<4
 requests>=2.32,<3
 PyYAML>=6.0,<7
-cryptography>=51,<52
+cryptography>=51.0.1,<52
 segno>=1.6.6,<2
 packaging>=26.4
