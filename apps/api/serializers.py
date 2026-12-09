@@ -203,3 +203,18 @@ class AppChangeSerializer(serializers.Serializer):
     action = serializers.CharField()
     before = serializers.JSONField(allow_null=True)
     after = serializers.JSONField(allow_null=True)
+
+
+class AppChoicesSerializer(serializers.Serializer):
+    """What the inventory form may pick from; the server still validates."""
+
+    repos = serializers.ListField(child=serializers.CharField())
+    sentry_projects = serializers.ListField(child=serializers.CharField())
+    python_locks = serializers.ListField(child=serializers.CharField())
+    npm_locks = serializers.ListField(child=serializers.CharField())
+    unavailable = serializers.ListField(
+        child=serializers.ChoiceField(
+            choices=["repos", "sentry_projects", "python_locks", "npm_locks"]
+        ),
+        help_text="Fields whose source failed or is not configured (list empty).",
+    )

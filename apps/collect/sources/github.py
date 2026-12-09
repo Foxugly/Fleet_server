@@ -66,7 +66,7 @@ def _scanning_off(exc: SourceError) -> bool:
         return False
     try:
         message = json.loads(exc.body).get("message", "")
-    except (ValueError, AttributeError):
+    except ValueError, AttributeError:
         return False
     return isinstance(message, str) and message.lower().startswith(SCANNING_OFF)
 
@@ -239,3 +239,65 @@ def collect_repo(repo: str, *, token: str) -> dict:
         "secret_scanning": secret_scanning,
         "main_run": _main_run(session, base),
     }
+
+
+#: Owner whose repos Fleet watches; listings keep only its repos.
+OWNER = "Foxugly"
+PYTHON_LOCK_NAME = "requirements.txt"
+NPM_LOCK_NAME = "package-lock.json"
+
+
+def list_repos(*, token: str) -> list[str]:
+    """`Foxugly/*` repos the token can read, plus Foxugly's public ones; sorted.
+
+    A repo the token does not cover is missing from the first listing; public
+    ones come back through the second.
+    """
+    session = _session(token)
+    names = {
+        r.get("full_name")
+        for r in get_json_paginated(session, f"{API}/user/repos", params=PER_PAGE)
+    }
+    names |= {
+        r.get("full_name")
+        for r in get_json_paginated(
+            session, f"{API}/users/{OWNER}/repos", params=PER_PAGE
+        )
+    }
+    prefix = f"{OWNER}/"
+    return sorted(n for n in names if isinstance(n, str) and n.startswith(prefix))
+
+
+def list_lock_files(repo: str, *, token: str) -> dict[str, list[str]]:
+    """Lock files on the default branch, as `repo:path` refs, by ecosystem.
+
+    Python: `requirements.txt` files, npm: `package-lock.json`; nothing under
+    `node_modules/`. An empty repo (404 or 409) has none. The caller validates
+    `repo` before it reaches the URL.
+    """
+    session = _session(token)
+    try:
+        body = get_json(
+            session,
+            f"{API}/repos/{repo}/git/trees/HEAD",
+            params={"recursive": "1"},
+            allow_404=True,
+        )
+    except SourceError as exc:
+        if exc.status == 409:  # "Git Repository is empty."
+            body = None
+        else:
+            raise
+    out: dict[str, list[str]] = {"python": [], "npm": []}
+    for entry in (body or {}).get("tree", []):
+        path = entry.get("path")
+        if entry.get("type") != "blob" or not isinstance(path, str):
+            continue
+        parts = path.split("/")
+        if "node_modules" in parts:
+            continue
+        if parts[-1] == PYTHON_LOCK_NAME:
+            out["python"].append(f"{repo}:{path}")
+        elif parts[-1] == NPM_LOCK_NAME:
+            out["npm"].append(f"{repo}:{path}")
+    return {k: sorted(v) for k, v in out.items()}
