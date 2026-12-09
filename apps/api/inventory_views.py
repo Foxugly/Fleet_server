@@ -7,7 +7,7 @@ from typing import Any
 from django.db import IntegrityError, transaction
 from django.http import Http404
 from django.utils import timezone
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status as http
 from rest_framework.exceptions import ValidationError
 from rest_framework.parsers import JSONParser
@@ -18,10 +18,12 @@ from rest_framework.views import APIView
 
 from apps.api_auth.mfa import verify_totp
 from apps.inventory.models import App, InventoryChange
-from apps.inventory.validation import clean_app
+from apps.inventory.validation import LIST_MAX, REPO_RE, clean_app
 
+from .choices import app_choices
 from .serializers import (
     AppChangeSerializer,
+    AppChoicesSerializer,
     AppCreateSerializer,
     AppOutSerializer,
     AppUpdateSerializer,
@@ -199,6 +201,44 @@ class AppRestoreView(_ArchiveToggle):
     )
     def post(self, request: Request, slug: str) -> Response:
         return super().post(request, slug)
+
+
+class AppChoicesView(APIView):
+    @extend_schema(
+        operation_id="apps_choices",
+        tags=["apps"],
+        description=(
+            "Values the inventory form offers: the GitHub repos the read token "
+            "lists, the Sentry organisation's projects, and the lock files "
+            "(`repo:path`) of the `repos` given. Cached about 10 minutes. A "
+            "failing or unconfigured source empties its lists and is named in "
+            "`unavailable`. Writes are still validated on their own: a stored "
+            "value absent from these lists stays valid."
+        ),
+        parameters=[
+            OpenApiParameter(
+                "repos",
+                str,
+                many=True,
+                description=(
+                    "Repos whose lock files to list (repeat it, or separate "
+                    "with commas); none = no lock lookup."
+                ),
+            )
+        ],
+        responses=AppChoicesSerializer,
+    )
+    def get(self, request: Request) -> Response:
+        repos: list[str] = []
+        for raw in request.query_params.getlist("repos"):
+            repos.extend(r.strip() for r in raw.split(",") if r.strip())
+        repos = list(dict.fromkeys(repos))
+        bad = [r for r in repos if not REPO_RE.match(r)]
+        if bad:
+            raise ValidationError({"repos": [f"Invalid repo: {bad[0]!r}."]})
+        if len(repos) > LIST_MAX:
+            raise ValidationError({"repos": [f"At most {LIST_MAX} entries."]})
+        return Response(app_choices(repos))
 
 
 class AppChangesView(APIView):

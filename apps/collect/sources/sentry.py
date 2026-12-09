@@ -24,7 +24,7 @@ def _parse(value: str) -> datetime:
 def _to_int(value) -> int:
     try:
         return int(value)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return 0
 
 
@@ -69,3 +69,18 @@ def collect_project(
             for i in top
         ],
     }
+
+
+def list_projects(*, token: str, org: str, api: str) -> list[str]:
+    """Slugs of the organisation's projects, sorted."""
+    url = f"{api.rstrip('/')}/organizations/{quote(org, safe='')}/projects/"
+    try:
+        with _session(token) as session:
+            raw = get_json_paginated(session, url)
+    except SourceError as exc:
+        if exc.status in (401, 403):
+            raise SourceError(
+                f"sentry authentication failed (HTTP {exc.status})"
+            ) from exc
+        raise
+    return sorted({p["slug"] for p in raw if isinstance(p.get("slug"), str)})

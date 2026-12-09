@@ -121,6 +121,13 @@ overview, collection and `/updates/`, but its detail page still answers). Adding
 editing an app goes through the API / Fleet's "Apps" page (coming). A new repo must also be covered by the GitHub read token
 (add it to the token's repository selection), otherwise its collection errors.
 
+`GET /api/v1/app-choices/?repos=Owner/Repo` feeds the form's closed lists: the `Foxugly/*`
+repos the read token lists (plus Foxugly's public ones), the Sentry organisation's project
+slugs, and the `requirements.txt` / `package-lock.json` files of the given repos' default
+branch. Cached 10 minutes (trees per repo); a failing or unconfigured source empties its
+lists and is named in `unavailable` (the form then falls back to free entry). Writes are
+still validated by `clean_app` alone, so a stored value missing from these lists stays valid.
+
 ## Collection intervals
 
 `apps/collect/intervals.py`: health 5 min, github 15 min, sentry 15 min, box 1 h,

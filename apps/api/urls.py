@@ -9,6 +9,8 @@ urlpatterns = [
     path("updates/", views.UpdatesView.as_view(), name="updates"),
     path("sites/<slug:slug>/", views.SiteDetailView.as_view(), name="site-detail"),
     path("apps/", inv.AppsView.as_view(), name="apps"),
+    # Not under apps/: "choices" is a valid app slug.
+    path("app-choices/", inv.AppChoicesView.as_view(), name="app-choices"),
     path("apps/<slug:slug>/", inv.AppDetailView.as_view(), name="app-detail"),
     path("apps/<slug:slug>/changes/", inv.AppChangesView.as_view(), name="app-changes"),
     path("apps/<slug:slug>/archive/", inv.AppArchiveView.as_view(), name="app-archive"),

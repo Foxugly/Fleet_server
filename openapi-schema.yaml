@@ -3,6 +3,34 @@ info:
   title: Fleet API
   version: 1.0.0
 paths:
+  /api/v1/app-choices/:
+    get:
+      operationId: apps_choices
+      description: 'Values the inventory form offers: the GitHub repos the read token
+        lists, the Sentry organisation''s projects, and the lock files (`repo:path`)
+        of the `repos` given. Cached about 10 minutes. A failing or unconfigured source
+        empties its lists and is named in `unavailable`. Writes are still validated
+        on their own: a stored value absent from these lists stays valid.'
+      parameters:
+      - in: query
+        name: repos
+        schema:
+          type: array
+          items:
+            type: string
+        description: Repos whose lock files to list (repeat it, or separate with commas);
+          none = no lock lookup.
+      tags:
+      - apps
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppChoices'
+          description: ''
   /api/v1/apps/:
     get:
       operationId: apps_list
@@ -510,6 +538,37 @@ components:
       - at
       - before
       - user
+    AppChoices:
+      type: object
+      description: What the inventory form may pick from; the server still validates.
+      properties:
+        repos:
+          type: array
+          items:
+            type: string
+        sentry_projects:
+          type: array
+          items:
+            type: string
+        python_locks:
+          type: array
+          items:
+            type: string
+        npm_locks:
+          type: array
+          items:
+            type: string
+        unavailable:
+          type: array
+          items:
+            $ref: '#/components/schemas/UnavailableEnum'
+          description: Fields whose source failed or is not configured (list empty).
+      required:
+      - npm_locks
+      - python_locks
+      - repos
+      - sentry_projects
+      - unavailable
     AppCreate:
       type: object
       description: 'Documentation of the POST body: the same plus the (required) slug.'
@@ -1003,6 +1062,18 @@ components:
           type: string
       required:
       - totp_code
+    UnavailableEnum:
+      enum:
+      - repos
+      - sentry_projects
+      - python_locks
+      - npm_locks
+      type: string
+      description: |-
+        * `repos` - repos
+        * `sentry_projects` - sentry_projects
+        * `python_locks` - python_locks
+        * `npm_locks` - npm_locks
     UpdateBlocked:
       type: object
       properties:
