@@ -8,7 +8,9 @@ A Python item whose latest release an upper bound of the project's own
 `requirements.in` (or, without one, the `[project]` dependencies of the sibling
 `pyproject.toml`) excludes is *held*: its first blocker is
 `{"kind": "hold", "package": "requirements.in", "version": "", "range": "<3",
-"note": <the requirement's comment>}`. Package blockers carry `"kind": "package"`.
+"note": <the requirement's comment>}`. Only a commented bound is a hold: one
+without a comment is a routine cap, `"kind": "cap"` (`note` ""), shown as an
+update to decide, never as frozen. Package blockers carry `"kind": "package"`.
 
 An npm item is held when an `ignore` rule of the repo's `.github/dependabot.yml`
 (npm block covering the lock's directory) skips its latest release: by
@@ -471,8 +473,9 @@ def _hold(
     rng = declared_hold(entry[0], latest) if entry else None
     if entry is None or rng is None:
         return None
+    # The comment is what makes a bound a decision; without one it is a cap.
     return {
-        "kind": "hold",
+        "kind": "hold" if entry[1] else "cap",
         "package": source.rsplit("/", 1)[-1],
         "version": "",
         "range": rng,

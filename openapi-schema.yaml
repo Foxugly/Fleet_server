@@ -708,10 +708,12 @@ components:
       enum:
       - package
       - hold
+      - cap
       type: string
       description: |-
         * `package` - package
         * `hold` - hold
+        * `cap` - cap
     Box:
       type: object
       properties:

@@ -147,10 +147,19 @@ def _held_note(held: list[dict[str, Any]]) -> Reason:
     )
 
 
+def _stoppers(item: dict[str, Any]) -> list[dict[str, Any]]:
+    """The blockers that stop an outdated item: all but `cap` ones (a bound
+    written without a comment is an update to decide, not a block)."""
+    blockers = item.get("blocked_by")
+    if not isinstance(blockers, list):
+        return []
+    return [b for b in blockers if isinstance(b, dict) and b.get("kind") != "cap"]
+
+
 def _blocked_note(blocked: list[dict[str, Any]]) -> Reason:
     """`n` blocked updates; the first one named, with its first blocker."""
     first = blocked[0]
-    by = first["blocked_by"][0] if isinstance(first["blocked_by"], list) else {}
+    by = _stoppers(first)[0]
     return _reason(
         "blocked_updates",
         n=len(blocked),
@@ -164,9 +173,10 @@ def _blocked_note(blocked: list[dict[str, Any]]) -> Reason:
 def _deps(data: dict[str, Any]) -> Verdict:
     # A major bump is orange, never red. An update another installed package holds
     # back, or the project's requirements.in holds on purpose (`blocked_by`), cannot
-    # be done yet: it is a note, not a finding.
+    # be done yet: it is a note, not a finding. An uncommented cap (`kind: cap`)
+    # stops nothing: the item counts, it is an update to decide.
     outdated = data.get("outdated") or []
-    stuck = [o for o in outdated if o.get("blocked_by")]
+    stuck = [o for o in outdated if _stoppers(o)]
     held = [o for o in stuck if _hold_of(o) is not None]
     blocked = [o for o in stuck if _hold_of(o) is None]
     count = len(outdated) - len(stuck)
