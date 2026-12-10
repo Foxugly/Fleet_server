@@ -2,7 +2,7 @@ from rest_framework import serializers
 
 STATES = ["green", "orange", "red", "stale", "error", "none"]
 #: `UpdateBlocker.kind`; named `BlockerKindEnum` in the schema (settings).
-BLOCKER_KINDS = ["package", "hold"]
+BLOCKER_KINDS = ["package", "hold", "cap"]
 
 
 class ReasonSerializer(serializers.Serializer):
@@ -112,7 +112,8 @@ class UpdateIssueSerializer(serializers.Serializer):
 class UpdateBlockerSerializer(serializers.Serializer):
     #: `package`: an installed package holds the update back; `hold`: the
     #: project's requirements.in caps it on purpose (`package` is then the file
-    #: name, `version` is empty and `note` its comment).
+    #: name, `version` is empty and `note` its comment); `cap`: the same bound
+    #: written without a comment, an update to decide that blocks nothing.
     kind = serializers.ChoiceField(choices=BLOCKER_KINDS)
     package = serializers.CharField()
     version = serializers.CharField(allow_blank=True)

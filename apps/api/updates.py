@@ -137,12 +137,13 @@ def _blocked(
 
 def _auto_blocked(auto: list[dict]) -> dict | None:
     """Blockers the collector found in the members' locks (peer dependencies,
-    requires_dist, declared holds), merged by (kind, package, version): newer
-    when any lock saw one, the first non-empty note."""
+    requires_dist, declared holds, uncommented caps), merged by (kind, package,
+    version): newer when any lock saw one, the first non-empty note. Caps come
+    last: they never block, the others name what the group waits on."""
     by: dict[tuple[str, str, str], dict] = {}
     for b in auto:
         package, version = str(b.get("package") or ""), str(b.get("version") or "")
-        kind = "hold" if b.get("kind") == "hold" else "package"
+        kind = b.get("kind") if b.get("kind") in ("hold", "cap") else "package"
         if not package:
             continue
         seen = by.setdefault(
@@ -162,7 +163,7 @@ def _auto_blocked(auto: list[dict]) -> dict | None:
             seen["note"] = str(b["note"])
     if not by:
         return None
-    return {"issues": [], "by": list(by.values())}
+    return {"issues": [], "by": sorted(by.values(), key=lambda b: b["kind"] == "cap")}
 
 
 def _is_hold(blocker: Any) -> bool:
@@ -215,8 +216,10 @@ def _track(
     auto = group.pop("_auto_by", [])
     # A [fleet] issue wins; otherwise what the locks say.
     blocked = _blocked(group, issues, deps) or _auto_blocked(auto)
-    if progress == "none" and blocked:
-        retry = any(b["newer"] for b in blocked["by"])
+    # An uncommented cap stops nothing: alone, the group stays to do (to decide).
+    stoppers = [b for b in (blocked or {}).get("by", []) if b["kind"] != "cap"]
+    if progress == "none" and blocked and (blocked["issues"] or stoppers):
+        retry = any(b["newer"] for b in stoppers)
         progress = "retry" if retry else "waiting"
     group.update(branch=branch, prs=found, progress=progress, blocked=blocked)
 

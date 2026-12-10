@@ -442,3 +442,46 @@ def test_collect_npm_fails_when_dependabot_is_unreadable():
     responses.get(GH + ".github/dependabot.yml", status=500)
     with pytest.raises(SourceError):
         collect_lock("Foxugly/x:package-lock.json", token="t")
+
+
+# ------------------------------------------------- uncommented caps (to decide)
+
+
+@responses.activate
+def test_collect_uncommented_cap_is_a_cap_not_a_hold():
+    # A bound written without a comment is a routine cap, not a decision: it
+    # must surface as "to decide", never as frozen.
+    responses.get(GH + "requirements.txt", body=LOCK)
+    responses.get(
+        GH + "requirements.in",
+        body="sentry-sdk[django]>=2.76,<3\ncelery>=5.5,<5.7  # hold: kombu\n",
+    )
+    _registry()
+    out = collect_lock("Foxugly/x:requirements.txt", token="t")
+    by_name = {o["name"]: o for o in out["outdated"]}
+    assert by_name["sentry-sdk"]["blocked_by"] == [
+        {
+            "kind": "cap",
+            "package": "requirements.in",
+            "version": "",
+            "range": "<3",
+            "note": "",
+            "newer": None,
+        }
+    ]
+    assert by_name["celery"]["blocked_by"][0]["kind"] == "hold"
+
+
+@responses.activate
+def test_collect_uncommented_pyproject_cap_is_a_cap():
+    responses.get(GH + "requirements.txt", body=LOCK)
+    responses.get(GH + "requirements.in", status=404)
+    responses.get(
+        GH + "pyproject.toml",
+        body='[project]\nname = "x"\ndependencies = [\n  "sentry-sdk>=2,<3",\n]\n',
+    )
+    _registry()
+    out = collect_lock("Foxugly/x:requirements.txt", token="t")
+    held = next(o for o in out["outdated"] if o["name"] == "sentry-sdk")
+    assert held["blocked_by"][0]["kind"] == "cap"
+    assert held["blocked_by"][0]["package"] == "pyproject.toml"

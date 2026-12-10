@@ -175,7 +175,12 @@ plain `==X.Y.Z` pin (Dependabot bumps those) never hold. The hold is the item's 
 blocker: `{"kind": "hold", "package": "requirements.in", "version": "", "range": "<3",
 "note": "...", "newer": null}`, `note` being the requirement's comment (same line or the
 comment-only line right above, one starting with `hold` first, else the same-line one), untrusted: control and bidi characters dropped, one
-line, 160 characters max, rendered as plain text. Held items do not count either: the cell
+line, 160 characters max, rendered as plain text. Only a commented bound is a hold: the
+same bound without any comment (same line or right above) is a routine cap, the blocker
+`{"kind": "cap", ..., "note": ""}`. A cap blocks nothing: the item counts as outdated (the
+cell stays orange, no note), and in `/updates/` a group whose only blockers are caps keeps
+progress `none` (in the « all updates » prompt) with the caps listed last in
+`blocked.by`, for the UI to show it as « à décider ». Held items do not count either: the cell
 gets a separate `held_updates` note (`n`, `package`, `latest`, `file`, `range`, `note`),
 next to `blocked_updates` (which then counts only the non-held items). In `/updates/` a hold
 counts only when every member of the group holds the update; such a group is `waiting`
