@@ -10,26 +10,32 @@
 # Dependabot avait ouvert 5 PR concurrentes sur un meme lockfile ; chaque
 # merge invalidait les 4 autres, qui devaient etre rebasees en serie.
 #
-# Majeures ignorees (npm, pip, gradle). Une montee de majeure n'est jamais
-# une mise a jour de routine : elle demande une decision. Laissees libres, le
-# premier passage du 2026-07-30 a ouvert 84 PR individuelles a travers la
-# flotte, dont l'essentiel echouait en CI -- primeng 21->22 (exige Angular 22),
-# typescript 5.9->7.0 (non supporte par Angular 20/21), jsdom 28->30,
-# primeicons 7->8, @primeuix/themes 2->3. Une premiere version de ce fichier
-# n'ignorait que les majeures @angular* : c'etait traiter le symptome observe
-# au lieu de la classe entiere.
+# Majeures (regle du 2026-12-10, remplace « toutes les majeures ignorees »
+# du 2026-07-30). Dependabot propose desormais les majeures de toutes les
+# dependances, une PR par paquet, SAUF les familles qui doivent monter d'un
+# bloc avec le framework : Dependabot ne sait pas les monter ensemble, et
+# chaque PR isolee casse le build (2026-07-30 : 84 PR, la plupart rouges).
+#   - npm : @angular/*, @angular-devkit/*, @schematics/angular, angular-eslint,
+#     typescript (borne par Angular : 22 => TS 6.0), zone.js. Optimus UI pilote
+#     la majeure d'Angular : la flotte ne court pas apres Angular seul, elle ne
+#     monte que quand Optimus sort une majeure qui l'exige. Les majeures
+#     @openng/* sont donc PROPOSEES : une telle PR (souvent rouge seule) est le
+#     declencheur d'une migration planifiee de toute la flotte.
+#   - gradle : chaine Kotlin / Compose Multiplatform / AGP.
+#   - pip : aucune majeure ignoree.
+# Les autres majeures arrivent en PR que dependabot-automerge.yml ne fusionne
+# JAMAIS (il ecarte semver-major) : relecture (humain ou Claude) avec les notes
+# de version, puis fusion manuelle une fois la CI verte.
 #
-# github-actions fait exception : ses majeures sont groupees en un seul PR par
-# depot, vert, donc sans nuisance.
+# PrimeNG est interdit (>= 22 : licence commerciale) ; Optimus UI (@openng/*)
+# le remplace depuis le 2026-11-23. primeng, primeicons et @primeuix/* sont
+# ignores entierement (toutes mises a jour) dans les blocs npm Angular.
 #
-# A NOTER : cette regle ne bloque PAS les correctifs de securite. Verifie
-# empiriquement le 2026-07-30 -- 13 minutes apres le merge de la regle,
-# Dependabot a ouvert trainingmanager_app#81, « io.sentry:sentry-android 7.18.0
-# -> 8.14.0 in the security group », soit une majeure. Les majeures de routine
-# sont donc filtrees, les correctifs de securite passent, y compris quand ils
-# exigent une majeure. C'est exactement le comportement voulu.
+# github-actions : majeures groupees en un seul PR par depot.
 #
-# (Une premiere version de ce commentaire affirmait l'inverse. C'etait faux.)
+# Les correctifs de securite passent toujours, majeures comprises (constate le
+# 2026-07-30 : trainingmanager_app#81, sentry-android 7 -> 8) ; une majeure de
+# securite n'est pas auto-fusionnee non plus.
 version: 2
 
 updates:
@@ -55,9 +61,6 @@ updates:
         update-types:
           - "minor"
           - "patch"
-    ignore:
-      - dependency-name: "*"
-        update-types: ["version-update:semver-major"]
 
 
   - package-ecosystem: "github-actions"
