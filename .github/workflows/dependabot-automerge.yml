@@ -3,8 +3,9 @@ name: Dependabot auto-merge
 # Turns on GitHub auto-merge (squash) for Dependabot PRs that are not a major
 # bump. GitHub then merges the PR only once every required status check of the
 # branch protection on main is green — this workflow never merges a red PR.
-# Majors (routine ones are ignored in dependabot.yml; security ones can be
-# major) stay open for a human.
+# Majors (proposed by dependabot.yml since 2026-12-10, except the framework
+# lockstep families; security ones can be major too) are never auto-merged:
+# they stay open for a human (or Claude) review with the release notes.
 #
 # The merge must be made with DEPENDABOT_AUTOMERGE_TOKEN (a fine-grained PAT,
 # stored as a *Dependabot* secret): a merge made with GITHUB_TOKEN does not
