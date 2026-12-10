@@ -16,17 +16,20 @@
 # bloc avec le framework : Dependabot ne sait pas les monter ensemble, et
 # chaque PR isolee casse le build (2026-07-30 : 84 PR, la plupart rouges).
 #   - npm : @angular/*, @angular-devkit/*, @schematics/angular, angular-eslint,
-#     @openng/* (majeure Optimus UI = majeure Angular), typescript (borne par
-#     Angular : 22 => TS 6.0), zone.js. Montees a la main, pour toute la
-#     flotte a la fois.
+#     typescript (borne par Angular : 22 => TS 6.0), zone.js. Optimus UI pilote
+#     la majeure d'Angular : la flotte ne court pas apres Angular seul, elle ne
+#     monte que quand Optimus sort une majeure qui l'exige. Les majeures
+#     @openng/* sont donc PROPOSEES : une telle PR (souvent rouge seule) est le
+#     declencheur d'une migration planifiee de toute la flotte.
 #   - gradle : chaine Kotlin / Compose Multiplatform / AGP.
 #   - pip : aucune majeure ignoree.
 # Les autres majeures arrivent en PR que dependabot-automerge.yml ne fusionne
 # JAMAIS (il ecarte semver-major) : relecture (humain ou Claude) avec les notes
 # de version, puis fusion manuelle une fois la CI verte.
 #
-# PrimeNG >= 22 (licence commerciale) reste interdit ; Optimus UI (@openng/*)
-# le remplace depuis le 2026-11-23.
+# PrimeNG est interdit (>= 22 : licence commerciale) ; Optimus UI (@openng/*)
+# le remplace depuis le 2026-11-23. primeng, primeicons et @primeuix/* sont
+# ignores entierement (toutes mises a jour) dans les blocs npm Angular.
 #
 # github-actions : majeures groupees en un seul PR par depot.
 #
