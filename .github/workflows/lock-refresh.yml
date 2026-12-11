@@ -54,37 +54,63 @@ jobs:
         env:
           REPO: ${{ github.repository }}
         run: |
-          pr=$(gh pr list -R "$REPO" --state open --json number,headRefName,createdAt \
-            -q 'first(.[] | select(.headRefName | startswith("deps/lock-refresh-"))) | "\(.number) \(.createdAt)"')
+          set -euo pipefail
+          # Provenance is checked against what an outsider cannot set: the PR must
+          # come from a branch of THIS repo, be opened by the token's account, and
+          # every commit on it must be authored by that account (GitHub login,
+          # not a git author name). Only lock files may differ. Any doubt (API
+          # error, truncated list) fails closed and leaves the PR to a human.
+          me=$(gh api user -q .login)
+          pr=$(gh pr list -R "$REPO" --state open --author "$me" --limit 100 \
+            --json number,headRefName,createdAt,isCrossRepository \
+            -q 'first(.[] | select(.isCrossRepository == false and (.headRefName | startswith("deps/lock-refresh-")))) | "\(.number) \(.createdAt)"')
           if [ -z "$pr" ]; then echo "open=false" >> "$GITHUB_OUTPUT"; exit 0; fi
           n=${pr%% *}; created=${pr#* }
+          echo "open=true" >> "$GITHUB_OUTPUT"
           age=$(( ( $(date -u +%s) - $(date -u -d "$created" +%s) ) / 86400 ))
           if [ "$age" -lt 6 ]; then
-            echo "Refresh PR #$n is only $age day(s) old: it waits for its cooldown."
-            echo "open=true" >> "$GITHUB_OUTPUT"; exit 0
+            echo "Refresh PR #$n is only $age day(s) old: it waits for its cooldown."; exit 0
           fi
-          # Only promote what this workflow wrote: every commit is the bot's (or a
-          # merge of main), and only lock files differ from main. Anything else
-          # (a commit pushed onto the branch during the cooldown) needs a human.
-          foreign=$(gh pr view -R "$REPO" "$n" --json commits -q '.commits[]
-            | select((.messageHeadline | startswith("Merge branch")) | not)
-            | select(.authors[0].name != "foxugly-lock-refresh") | .oid')
-          others=$(gh pr view -R "$REPO" "$n" --json files -q '.files[].path' \
-            | grep -vE '(^|/)(requirements[^/]*\.txt|package-lock\.json)$' || true)
-          if [ -n "$foreign$others" ]; then
-            echo "::error::Refresh PR #$n holds commits or files the workflow did not write: left for a human."
-            echo "open=true" >> "$GITHUB_OUTPUT"; exit 1
+          check() { # $1: the head SHA the PR must still have
+            # errexit is off inside `check || …`: every call checks its own status.
+            local cur bad files total listed
+            cur=$(gh api "repos/$REPO/pulls/$n" -q .head.sha) || return 1
+            [ "$cur" = "$1" ] || return 1
+            bad=$(gh api --paginate "repos/$REPO/pulls/$n/commits" \
+              -q ".[] | select(.author.login != \"$me\") | .sha") || return 1
+            [ -z "$bad" ] || return 1
+            total=$(gh api "repos/$REPO/pulls/$n" -q .changed_files) || return 1
+            files=$(gh api --paginate "repos/$REPO/pulls/$n/files" -q '.[].filename') || return 1
+            listed=$(printf '%s\n' "$files" | sed '/^$/d' | wc -l)
+            [ "$listed" -eq "$total" ] || return 1
+            ! printf '%s\n' "$files" | sed '/^$/d' \
+              | grep -qvE '(^|/)(requirements[^/]*\.txt|package-lock\.json)$'
+          }
+          refuse() {
+            echo "::error::Refresh PR #$n holds commits or files the workflow did not write (or the check failed): left for a human."
+            exit 1
+          }
+          head=$(gh api "repos/$REPO/pulls/$n" -q .head.sha)
+          check "$head" || refuse
+          behind=$(gh api "repos/$REPO/compare/$head...main" -q .ahead_by)
+          if [ "$behind" -gt 0 ]; then
+            if ! gh api -X PUT "repos/$REPO/pulls/$n/update-branch" -f expected_head_sha="$head" >/dev/null; then
+              gh pr close -R "$REPO" "$n" --delete-branch \
+                --comment "No longer merges cleanly with main: closed, a fresh refresh replaces it."
+              echo "open=false" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+            old=$head
+            for _ in $(seq 1 30); do
+              head=$(gh api "repos/$REPO/pulls/$n" -q .head.sha)
+              [ "$head" != "$old" ] && break
+              sleep 5
+            done
+            [ "$head" != "$old" ] || refuse
+            check "$head" || refuse
           fi
-          if gh pr update-branch -R "$REPO" "$n"; then
-            head=$(gh pr view -R "$REPO" "$n" --json headRefOid -q .headRefOid)
-            # Auto-merge is tied to the head checked above: a later push cancels it.
-            gh pr merge -R "$REPO" --auto --squash --match-head-commit "$head" "$n"
-            echo "Refresh PR #$n is $age days old: updated with main, auto-merge on."
-            echo "open=true" >> "$GITHUB_OUTPUT"
-          else
-            gh pr close -R "$REPO" "$n" --delete-branch --comment "No longer merges cleanly with main: closed, a fresh refresh replaces it."
-            echo "open=false" >> "$GITHUB_OUTPUT"
-          fi
+          # Auto-merge is bound to the checked head: any later push cancels it.
+          gh pr merge -R "$REPO" --auto --squash --match-head-commit "$head" "$n"
+          echo "Refresh PR #$n is $age days old: up to date with main, auto-merge on."
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.promote.outputs.open == 'false'
@@ -146,8 +172,10 @@ jobs:
           branch="deps/lock-refresh-$(date -u +%Y-%m-%d)"
           moved=$(git diff -U0 -- '*requirements*.txt' '*package-lock.json' \
             | grep -E '^\+([A-Za-z0-9_.-]+==|[[:space:]]+"version": )' | wc -l)
-          git config user.name "foxugly-lock-refresh"
-          git config user.email "lock-refresh@users.noreply.github.com"
+          # Authored as the token's account (its noreply address) so that the
+          # promote step can check commits by GitHub login.
+          git config user.name "$(gh api user -q .login)"
+          git config user.email "$(gh api user -q '"\(.id)+\(.login)@users.noreply.github.com"')"
           git switch -c "$branch"
           git commit -qam "chore(deps): weekly lock refresh"
           git push -q origin "$branch"
