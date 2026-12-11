@@ -63,8 +63,22 @@ jobs:
             echo "Refresh PR #$n is only $age day(s) old: it waits for its cooldown."
             echo "open=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
+          # Only promote what this workflow wrote: every commit is the bot's (or a
+          # merge of main), and only lock files differ from main. Anything else
+          # (a commit pushed onto the branch during the cooldown) needs a human.
+          foreign=$(gh pr view -R "$REPO" "$n" --json commits -q '.commits[]
+            | select((.messageHeadline | startswith("Merge branch")) | not)
+            | select(.authors[0].name != "foxugly-lock-refresh") | .oid')
+          others=$(gh pr view -R "$REPO" "$n" --json files -q '.files[].path' \
+            | grep -vE '(^|/)(requirements[^/]*\.txt|package-lock\.json)$' || true)
+          if [ -n "$foreign$others" ]; then
+            echo "::error::Refresh PR #$n holds commits or files the workflow did not write: left for a human."
+            echo "open=true" >> "$GITHUB_OUTPUT"; exit 1
+          fi
           if gh pr update-branch -R "$REPO" "$n"; then
-            gh pr merge -R "$REPO" --auto --squash "$n"
+            head=$(gh pr view -R "$REPO" "$n" --json headRefOid -q .headRefOid)
+            # Auto-merge is tied to the head checked above: a later push cancels it.
+            gh pr merge -R "$REPO" --auto --squash --match-head-commit "$head" "$n"
             echo "Refresh PR #$n is $age days old: updated with main, auto-merge on."
             echo "open=true" >> "$GITHUB_OUTPUT"
           else
