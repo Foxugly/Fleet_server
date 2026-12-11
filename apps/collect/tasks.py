@@ -60,7 +60,10 @@ def collect_health() -> None:
     probes: dict[str, str] = {}
     for site in load_inventory():
         for i, vhost in enumerate(site.vhosts):
-            probes.setdefault(vhost, site.health_path if i == 0 else "/")
+            # The first vhost and any API vhost (`<name>-api.`, no page at `/`)
+            # get the health path; the other vhosts (SPA bundles) get `/`.
+            is_api = vhost.split(".", 1)[0].endswith("-api")
+            probes.setdefault(vhost, site.health_path if i == 0 or is_api else "/")
     _run("health", list(probes), lambda vhost: health.probe(vhost, probes[vhost]))
 
 
