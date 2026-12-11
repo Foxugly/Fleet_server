@@ -36,9 +36,9 @@
 # Les correctifs de securite passent toujours, majeures comprises (constate le
 # 2026-07-30 : trainingmanager_app#81, sentry-android 7 -> 8) ; une majeure de
 # securite n'est pas auto-fusionnee non plus.
-# Cadence (2026-12-11) : mineures et correctives chaque jour (auto-fusionnees
-# une fois la CI verte) ; github-actions reste hebdomadaire. Les dependances
-# indirectes, que Dependabot ne bouge qu'en cas d'alerte, sont rafraichies chaque
+# Cadence (2026-12-11) : mineures et correctives chaque jour, avec 7 jours de
+# cooldown (auto-fusionnees une fois la CI verte) ; github-actions reste
+# hebdomadaire. Les dependances indirectes, que Dependabot ne bouge qu'en cas d'alerte, sont rafraichies chaque
 # lundi par .github/workflows/lock-refresh.yml.
 version: 2
 
@@ -49,6 +49,11 @@ updates:
       interval: "daily"
       time: "05:00"
       timezone: "Europe/Brussels"
+    # Cooldown : une version n'est proposee que 7 jours apres sa publication
+    # (fenetre ou une release piratee est reperee et retiree). Les mises a jour
+    # de securite passent sans delai.
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     commit-message:
       prefix: "chore(deps)"

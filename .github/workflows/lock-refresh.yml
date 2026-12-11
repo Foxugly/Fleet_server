@@ -10,9 +10,13 @@ name: Lock refresh
 # - npm: every package-lock.json is refreshed with `npm update
 #   --package-lock-only`, inside the package.json ranges: no major ever enters
 #   (no Angular 23, no TypeScript 7), package.json is not touched.
-# The PR then goes through the same gate as a Dependabot PR: GitHub auto-merge
-# (squash) once every required check of the branch protection is green; a red
-# PR stays open for a human (or Claude) to look at. Fleet doc: OPERATIONS.md §3.20.
+# Cooldown (7 days, like Dependabot's `cooldown`): a refresh PR is opened
+# WITHOUT auto-merge. The next Monday run, a week later, brings it up to date
+# with main (`gh pr update-branch`, which re-runs CI and the audits) and only then
+# turns auto-merge on: every version it carries has been public for 7+ days, the
+# usual window in which a hijacked release is spotted and yanked. While a refresh
+# PR is open, no new one is created (so the locks move every other week); a PR
+# that no longer merges cleanly is closed and a new one is opened.
 #
 # LOCK_REFRESH_TOKEN (fine-grained PAT, *Actions* secret: Contents + Pull
 # requests read/write on this repo) opens and merges the PR: a PR or merge made
@@ -45,11 +49,36 @@ jobs:
             exit 1
           fi
 
+      - name: Promote last week's refresh PR
+        id: promote
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          pr=$(gh pr list -R "$REPO" --state open --json number,headRefName,createdAt \
+            -q 'first(.[] | select(.headRefName | startswith("deps/lock-refresh-"))) | "\(.number) \(.createdAt)"')
+          if [ -z "$pr" ]; then echo "open=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          n=${pr%% *}; created=${pr#* }
+          age=$(( ( $(date -u +%s) - $(date -u -d "$created" +%s) ) / 86400 ))
+          if [ "$age" -lt 6 ]; then
+            echo "Refresh PR #$n is only $age day(s) old: it waits for its cooldown."
+            echo "open=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if gh pr update-branch -R "$REPO" "$n"; then
+            gh pr merge -R "$REPO" --auto --squash "$n"
+            echo "Refresh PR #$n is $age days old: updated with main, auto-merge on."
+            echo "open=true" >> "$GITHUB_OUTPUT"
+          else
+            gh pr close -R "$REPO" "$n" --delete-branch --comment "No longer merges cleanly with main: closed, a fresh refresh replaces it."
+            echo "open=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.promote.outputs.open == 'false'
         with:
           token: ${{ secrets.LOCK_REFRESH_TOKEN }}
 
       - name: Find the lock files
+        if: steps.promote.outputs.open == 'false'
         id: find
         run: |
           py=$(git ls-files '*requirements*.txt' | xargs -r grep -l '^#    uv pip compile' || true)
@@ -59,12 +88,12 @@ jobs:
           echo "Python locks: ${py:-none}"; echo "npm locks: ${npm:-none}"
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        if: steps.find.outputs.py != ''
+        if: steps.promote.outputs.open == 'false' && steps.find.outputs.py != ''
         with:
           python-version: "3.14"
 
       - name: Refresh the Python locks
-        if: steps.find.outputs.py != ''
+        if: steps.promote.outputs.open == 'false' && steps.find.outputs.py != ''
         env:
           LOCKS: ${{ steps.find.outputs.py }}
         run: |
@@ -78,12 +107,12 @@ jobs:
           done
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: steps.find.outputs.npm != ''
+        if: steps.promote.outputs.open == 'false' && steps.find.outputs.npm != ''
         with:
           node-version: "22"
 
       - name: Refresh the npm locks
-        if: steps.find.outputs.npm != ''
+        if: steps.promote.outputs.open == 'false' && steps.find.outputs.npm != ''
         env:
           LOCKS: ${{ steps.find.outputs.npm }}
         run: |
@@ -96,14 +125,10 @@ jobs:
             echo "::error::npm update changed a package.json: refusing."; git diff -- '*package.json'; exit 1
           fi
 
-      - name: Open the PR and enable auto-merge
+      - name: Open the refresh PR (auto-merge comes a week later)
+        if: steps.promote.outputs.open == 'false'
         run: |
           if git diff --quiet; then echo "Every lock is already up to date."; exit 0; fi
-          # Older refresh PRs still open (red CI) are superseded by this one.
-          gh pr list --state open --json number,headRefName \
-            -q '.[] | select(.headRefName | startswith("deps/lock-refresh-")) | .number' | while read -r n; do
-              gh pr close "$n" --delete-branch --comment "Superseded by this week's lock refresh."
-            done
           branch="deps/lock-refresh-$(date -u +%Y-%m-%d)"
           moved=$(git diff -U0 -- '*requirements*.txt' '*package-lock.json' \
             | grep -E '^\+([A-Za-z0-9_.-]+==|[[:space:]]+"version": )' | wc -l)
@@ -116,10 +141,12 @@ jobs:
             echo "Weekly lock refresh: every lock file moved to the newest versions its manifest already allows"
             echo "(\`uv pip compile … --upgrade\`, \`npm update --package-lock-only\`). No manifest change, no major."
             echo
-            echo "About $moved version lines moved. Auto-merge (squash) is on: GitHub merges once every required check is green."
-            echo "A red CI leaves this PR open; next week's refresh closes it and starts again."
+            echo "About $moved version lines moved."
+            echo
+            echo "**7-day cooldown:** no auto-merge yet. Next Monday's run updates this PR with main (CI and audits run"
+            echo "again) and only then turns auto-merge on, so every version here has been public for 7+ days when it merges."
+            echo "If it no longer merges cleanly by then, it is closed and a fresh refresh replaces it."
             echo
             echo "Generated by \`.github/workflows/lock-refresh.yml\` (OPERATIONS.md §3.20)."
           } > "$RUNNER_TEMP/body.md"
-          url=$(gh pr create --base main --head "$branch" --title "chore(deps): weekly lock refresh" --body-file "$RUNNER_TEMP/body.md")
-          gh pr merge --auto --squash "$url"
+          gh pr create --base main --head "$branch" --title "chore(deps): weekly lock refresh" --body-file "$RUNNER_TEMP/body.md"
