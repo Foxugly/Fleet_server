@@ -84,6 +84,31 @@ def test_health_paths_and_dedupe(monkeypatch):
 
 
 @pytest.mark.django_db
+def test_health_path_on_api_vhost_listed_second(monkeypatch):
+    # An API vhost (`<name>-api.`) has no page at `/` (always 404): it gets the
+    # site's health path whatever its position in the list.
+    make_apps(
+        """sites:
+  - slug: f
+    repos: [Foxugly/F]
+    vhosts: [f.foxugly.com, f-api.foxugly.com]
+    health_path: /health/
+    sentry_projects: []
+    python_locks: []
+    npm_locks: []
+    deployed: true
+    actions_allowed: false
+"""
+    )
+    calls = []
+    monkeypatch.setattr(
+        tasks.health, "probe", lambda v, p: calls.append((v, p)) or {"status": 200}
+    )
+    tasks.collect_health()
+    assert calls == [("f.foxugly.com", "/health/"), ("f-api.foxugly.com", "/health/")]
+
+
+@pytest.mark.django_db
 def test_sentry_box_deps_and_purge(monkeypatch):
     monkeypatch.setattr(tasks.sentry, "collect_project", lambda p, **k: {"p": p})
     monkeypatch.setattr(tasks.box, "collect_box", lambda: {"up": 1})
