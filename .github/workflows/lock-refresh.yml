@@ -121,8 +121,10 @@ jobs:
         if: steps.promote.outputs.open == 'false'
         id: find
         run: |
-          py=$(git ls-files '*requirements*.txt' | xargs -r grep -l '^#    uv pip compile' || true)
-          npm=$(git ls-files '*package-lock.json' | grep -v '^tests/' || true)
+          # Test fixtures (tests/, fixtures/) are sample data, not locks to refresh.
+          skip='(^|/)(tests?|fixtures)/'
+          py=$(git ls-files '*requirements*.txt' | grep -vE "$skip" | xargs -r grep -l '^#    uv pip compile' || true)
+          npm=$(git ls-files '*package-lock.json' | grep -vE "$skip" || true)
           echo "py<<EOF" >> "$GITHUB_OUTPUT"; echo "$py" >> "$GITHUB_OUTPUT"; echo "EOF" >> "$GITHUB_OUTPUT"
           echo "npm<<EOF" >> "$GITHUB_OUTPUT"; echo "$npm" >> "$GITHUB_OUTPUT"; echo "EOF" >> "$GITHUB_OUTPUT"
           echo "Python locks: ${py:-none}"; echo "npm locks: ${npm:-none}"
