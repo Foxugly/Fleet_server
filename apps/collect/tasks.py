@@ -14,7 +14,7 @@ from apps.inventory.loader import load_inventory
 
 from . import store
 from .intervals import INTERVALS
-from .sources import box, deps, github, health, sentry
+from .sources import box, deps, fabric_agent, github, health, sentry
 from .sources.http import SourceError
 
 __all__ = ["INTERVALS"]
@@ -115,6 +115,25 @@ def collect_deps() -> None:
         token,
         "FLEET_GITHUB_READ_TOKEN",
         lambda ref: deps.collect_lock(ref, token=token, requires_cache=cache),
+    )
+
+
+@shared_task(name="collect_fabric_agent_task", ignore_result=True)
+def collect_fabric_agent_task() -> None:
+    subjects = ["fabric"]
+    for name in ("FLEET_FABRIC_TOKEN", "FLEET_GITHUB_READ_TOKEN"):
+        if not getattr(settings, name):
+            _run_with_token("agent", subjects, "", name, lambda _s: {})
+            return
+    _run(
+        "agent",
+        subjects,
+        lambda _subject: fabric_agent.collect_fabric_agent(
+            url=settings.FLEET_FABRIC_URL,
+            token=settings.FLEET_FABRIC_TOKEN,
+            github_token=settings.FLEET_GITHUB_READ_TOKEN,
+            repo=settings.FLEET_FABRIC_REPO,
+        ),
     )
 
 

@@ -132,6 +132,7 @@ rewritten.
 | `SECRET_KEY`, `FLEET_MFA_ENCRYPTION_KEY` | SecureString | generated, never replaced |
 | `DB_PASSWORD` | SecureString | step 3 |
 | `FLEET_GITHUB_READ_TOKEN`, `FLEET_SENTRY_TOKEN` | SecureString | prompts |
+| `FLEET_FABRIC_TOKEN` | SecureString | `openssl rand -hex 32`, same value as `/fabric/prod/FABRIC_FLEET_READ_TOKEN` (agent card; set by hand, not by the script) |
 | `ALLOWED_HOSTS` | String | `fleet-api.foxugly.com` |
 | `CSRF_TRUSTED_ORIGINS`, `CORS_ALLOWED_ORIGINS` | String | `https://fleet.foxugly.com` |
 | `DB_ENGINE` / `DB_HOST` / `DB_PORT` / `DB_NAME` / `DB_USER` | String | `postgresql` / `127.0.0.1` / `5432` / `fleet` / `fleet` |

@@ -438,6 +438,108 @@ paths:
               schema:
                 $ref: '#/components/schemas/Box'
           description: ''
+  /api/v1/deadlines/:
+    get:
+      operationId: deadlines_list
+      description: Every deadline, soonest first, with `days_left` and `state`.
+      tags:
+      - deadlines
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Deadline'
+          description: ''
+    post:
+      operationId: deadlines_create
+      description: Create a deadline. Needs a fresh `totp_code`, checked after validation
+        (a 400 does not spend the code). 403 `totp_invalid`.
+      tags:
+      - deadlines
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeadlineWrite'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Deadline'
+          description: ''
+  /api/v1/deadlines/{id}/:
+    put:
+      operationId: deadlines_update
+      description: Replace a deadline's fields. Needs a fresh `totp_code`.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - deadlines
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeadlineWrite'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Deadline'
+          description: ''
+  /api/v1/deadlines/{id}/delete/:
+    post:
+      operationId: deadlines_delete
+      description: Delete a deadline. Needs a fresh `totp_code`.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - deadlines
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TotpOnly'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/fabric-agent/:
+    get:
+      operationId: fabric_agent_retrieve
+      tags:
+      - fabric-agent
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FabricAgent'
+          description: ''
   /api/v1/overview/:
     get:
       operationId: overview_retrieve
@@ -764,6 +866,63 @@ components:
       - notes
       - reason
       - state
+    Deadline:
+      type: object
+      properties:
+        id:
+          type: integer
+        label:
+          type: string
+        due_on:
+          type: string
+          format: date
+        note:
+          type: string
+        days_left:
+          type: integer
+        state:
+          $ref: '#/components/schemas/DeadlineStateEnum'
+        updated_at:
+          type: string
+          format: date-time
+      required:
+      - days_left
+      - due_on
+      - id
+      - label
+      - note
+      - state
+      - updated_at
+    DeadlineStateEnum:
+      enum:
+      - ok
+      - soon
+      - past
+      type: string
+      description: |-
+        * `ok` - ok
+        * `soon` - soon
+        * `past` - past
+    DeadlineWrite:
+      type: object
+      description: 'Body of create/update: the fields plus a fresh `totp_code`.'
+      properties:
+        label:
+          type: string
+          maxLength: 120
+        due_on:
+          type: string
+          format: date
+        note:
+          type: string
+          maxLength: 300
+        totp_code:
+          type: string
+          writeOnly: true
+      required:
+      - due_on
+      - label
+      - totp_code
     Error:
       type: object
       properties:
@@ -774,6 +933,31 @@ components:
       required:
       - code
       - detail
+    FabricAgent:
+      type: object
+      description: |-
+        `data`: {expected: {repo, branch, version, commits}, agents: [{name, status,
+        online, version, commit, up_to_date (true/false/null), reason, last_*_at}]}.
+      properties:
+        cell:
+          $ref: '#/components/schemas/Cell'
+        data:
+          nullable: true
+        collected_at:
+          type: string
+          format: date-time
+          nullable: true
+        ok:
+          type: boolean
+          nullable: true
+        error:
+          type: string
+      required:
+      - cell
+      - collected_at
+      - data
+      - error
+      - ok
     Login:
       type: object
       properties:
@@ -851,12 +1035,15 @@ components:
           format: date-time
         box:
           $ref: '#/components/schemas/OverviewBox'
+        deadlines:
+          $ref: '#/components/schemas/OverviewDeadlines'
         sites:
           type: array
           items:
             $ref: '#/components/schemas/OverviewSite'
       required:
       - box
+      - deadlines
       - generated_at
       - sites
     OverviewBox:
@@ -866,6 +1053,16 @@ components:
           $ref: '#/components/schemas/Cell'
       required:
       - box
+    OverviewDeadlines:
+      type: object
+      properties:
+        soon:
+          type: integer
+        past:
+          type: integer
+      required:
+      - past
+      - soon
     OverviewSite:
       type: object
       properties:

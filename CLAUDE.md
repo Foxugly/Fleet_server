@@ -9,7 +9,11 @@ box, dependency locks), Celery beat, read API behind password + TOTP. Fleet-wide
 - `config/`: settings, urls, health, sentry, celery.
 - `apps/api_auth` (JWT + TOTP, `create_operator`, `reset_mfa`), `apps/inventory` (`App` rows,
   loader, validation), `apps/collect` (`sources/` pure collectors, `store.py`, `tasks.py`,
-  `intervals.py`), `apps/api` (read endpoints, colour rules in `status.py`).
+  `intervals.py`), `apps/reminders` (`Deadline` rows, « Échéances »), `apps/api` (read endpoints,
+  colour rules in `status.py`).
+- Fabric agent card: `sources/fabric_agent.py` reads Fabric's `/api/v1/fleet/agents/`
+  (`FLEET_FABRIC_TOKEN`) and compares the agent's `+g<commit>` with GitHub `main` (README « Fabric agent »).
+- Deadlines: writes need a fresh `totp_code` like the inventory; seed in `reminders.0002`.
 
 ## Commands (Windows)
 
