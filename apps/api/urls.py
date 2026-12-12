@@ -1,6 +1,7 @@
 from django.urls import path
 from drf_spectacular.views import SpectacularAPIView
 
+from . import deadline_views as dl
 from . import inventory_views as inv
 from . import views
 
@@ -16,6 +17,14 @@ urlpatterns = [
     path("apps/<slug:slug>/archive/", inv.AppArchiveView.as_view(), name="app-archive"),
     path("apps/<slug:slug>/restore/", inv.AppRestoreView.as_view(), name="app-restore"),
     path("box/", views.BoxView.as_view(), name="box"),
+    path("fabric-agent/", views.FabricAgentView.as_view(), name="fabric-agent"),
+    path("deadlines/", dl.DeadlinesView.as_view(), name="deadlines"),
+    path("deadlines/<int:pk>/", dl.DeadlineDetailView.as_view(), name="deadline"),
+    path(
+        "deadlines/<int:pk>/delete/",
+        dl.DeadlineDeleteView.as_view(),
+        name="deadline-delete",
+    ),
     path("refresh/<str:source>/", views.RefreshView.as_view(), name="refresh"),
     path("schema/", SpectacularAPIView.as_view(), name="schema"),
 ]

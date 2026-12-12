@@ -218,6 +218,20 @@ def _box(data: dict[str, Any]) -> Verdict:
     return _verdict(red, count, reasons)
 
 
+def _agent(data: dict[str, Any]) -> Verdict:
+    # Online or not is shown, never coloured: the PC is off at night.
+    agents = data.get("agents") or []
+    outdated = [a for a in agents if a.get("up_to_date") is False]
+    unknown = [a for a in agents if a.get("up_to_date") is None]
+    notes: list[Reason] = []
+    if not agents:
+        notes.append(_reason("agent_none"))
+    if unknown:
+        notes.append(_reason("agent_unverified", n=len(unknown)))
+    reasons = [_reason("agent_outdated", n=len(outdated))] if outdated else None
+    return _verdict(False, len(outdated), reasons, notes)
+
+
 def _worst(*states: str) -> str:
     return min(states, key=STATE_ORDER.index)
 
@@ -228,6 +242,7 @@ _EVALUATORS = {
     "sentry": _sentry,
     "deps": _deps,
     "box": _box,
+    "agent": _agent,
 }
 
 

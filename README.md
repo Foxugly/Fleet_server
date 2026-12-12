@@ -11,10 +11,11 @@ serves the result to a future SPA, behind password + mandatory TOTP.
 - `apps/api_auth`: JWT login, TOTP enrolment/verify, refresh cookie, throttles;
   commands `create_operator`, `reset_mfa`.
 - `apps/inventory`: the apps of the fleet (`App` model, loader, validation, audit model).
-- `apps/collect`: `sources/` (pure collectors: github, sentry, health, box, deps),
+- `apps/collect`: `sources/` (pure collectors: github, sentry, health, box, deps, fabric_agent),
   `store.py` (snapshots, 30-day purge), `tasks.py` (Celery tasks), `intervals.py`.
+- `apps/reminders`: `Deadline` rows (« Échéances »: token/secret expiries, renewals).
 - `apps/api`: read endpoints under `/api/v1/` (`overview/`, `sites/<slug>/`, `box/`,
-  `refresh/<source>/`, `schema/`) and the colour rules in `status.py`.
+  `fabric-agent/`, `deadlines/`, `refresh/<source>/`, `schema/`) and the colour rules in `status.py`.
 
 Auth endpoints live under `/api/v1/auth/` (login, mfa/setup, mfa/verify, refresh, logout, me).
 
@@ -106,6 +107,9 @@ Collectors
 - `FLEET_GITHUB_READ_TOKEN`: read-only token; must cover every repo in the inventory.
 - `FLEET_SENTRY_TOKEN`: read-only Sentry token.
 - `FLEET_SENTRY_ORG` (foxugly-srl), `FLEET_SENTRY_API` (https://de.sentry.io/api/0/).
+- `FLEET_FABRIC_TOKEN`: bearer token for Fabric's read-only `GET /api/v1/fleet/agents/`; same
+  value as Fabric's `FABRIC_FLEET_READ_TOKEN`. Unset = the agent card shows an error.
+- `FLEET_FABRIC_URL` (https://fabric.foxugly.com, https only), `FLEET_FABRIC_REPO` (Foxugly/Fabric).
 
 Sentry (self-reporting)
 - `SENTRY_DSN`: reporting needs it AND (`STATE=PROD` or `SENTRY_ENABLE`). `SENTRY_ENABLE` (report outside PROD), `SENTRY_ENVIRONMENT` (STATE),
@@ -128,10 +132,36 @@ branch. Cached 10 minutes (trees per repo); a failing or unconfigured source emp
 lists and is named in `unavailable` (the form then falls back to free entry). Writes are
 still validated by `clean_app` alone, so a stored value missing from these lists stays valid.
 
+## Deadlines
+
+`Deadline` rows (`label`, `due_on`, `note`): token and secret expiries, plan renewals. Seeded by
+migration `reminders.0002` (Dependabot auto-merge PAT 2027-10-16, EC2 Savings Plan 2027-10-15,
+Entra secrets Flashcards ≈ 2028-12-06 and WPIA ≈ 2028-12-09; `LOCK_REFRESH_TOKEN` is not seeded:
+its expiry is recorded nowhere and GitHub cannot read it for a personal account's PAT). Edited
+from the SPA's « Échéances » page; like the inventory, every write needs a fresh `totp_code`
+(`POST /deadlines/`, `PUT /deadlines/<id>/`, `POST /deadlines/<id>/delete/`), checked after
+validation. `GET /deadlines/` adds `days_left` and `state`: `past` (passed), `soon` (under 60
+days, `SOON_DAYS`), `ok`. `/overview/` carries `deadlines: {soon, past}` for its banner. No
+audit trail (unlike the inventory).
+
+## Fabric agent
+
+`GET /api/v1/fabric-agent/` (source `agent`, subject `fabric`, every 15 min): is the Fabric
+agent on the owner's PC online and running `main`? Presence and version come from Fabric's
+`GET /api/v1/fleet/agents/` (bearer `FLEET_FABRIC_TOKEN`; name, status, online, version, last
+connected/activity, nothing else). The agent reports `<version>+g<commit>` (its checkout's
+HEAD). The expected code is read on GitHub `main` with the read token: `agent/pyproject.toml`'s
+version and the last commit touching `agent/` and `shared/`. Per agent, `up_to_date` is true when
+the version matches and `compare/<that commit>...<agent commit>` is `ahead` or `identical` for
+both; false with `reason` `version` or `behind`; null (cannot tell) with `unparsable`,
+`no_commit` (old agent without the suffix) or `unknown_commit` (commit not on GitHub). Colour:
+orange `agent_outdated` per outdated agent; notes `agent_unverified`, `agent_none`; offline is
+shown but never coloured (the PC sleeps).
+
 ## Collection intervals
 
 `apps/collect/intervals.py`: health 5 min, github 15 min, sentry 15 min, box 1 h,
-deps 6 h; snapshots older than 30 days are purged daily. A snapshot older than 3x its
+deps 6 h, agent 15 min; snapshots older than 30 days are purged daily. A snapshot older than 3x its
 interval is shown as stale.
 
 ## Colour rules

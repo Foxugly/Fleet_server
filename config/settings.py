@@ -76,6 +76,7 @@ INSTALLED_APPS = [
     "apps.api_auth",
     "apps.inventory",
     "apps.collect",
+    "apps.reminders",
     "apps.api",
 ]
 
@@ -193,6 +194,7 @@ CELERY_BEAT_SCHEDULE = {
         ("collect-sentry", "collect_sentry", "sentry"),
         ("collect-box", "collect_box_task", "box"),
         ("collect-deps", "collect_deps", "deps"),
+        ("collect-fabric-agent", "collect_fabric_agent_task", "agent"),
     )
 }
 CELERY_BEAT_SCHEDULE["purge-snapshots"] = {
@@ -205,6 +207,11 @@ FLEET_GITHUB_READ_TOKEN = _env("FLEET_GITHUB_READ_TOKEN")
 FLEET_SENTRY_TOKEN = _env("FLEET_SENTRY_TOKEN")
 FLEET_SENTRY_ORG = _env("FLEET_SENTRY_ORG", "foxugly-srl")
 FLEET_SENTRY_API = _env("FLEET_SENTRY_API", "https://de.sentry.io/api/0/")
+#: Fabric agent presence (Fabric's GET /api/v1/fleet/agents/, bearer token equal to
+#: Fabric's FABRIC_FLEET_READ_TOKEN) compared with the repo's main on GitHub.
+FLEET_FABRIC_TOKEN = _env("FLEET_FABRIC_TOKEN")
+FLEET_FABRIC_URL = _env("FLEET_FABRIC_URL", "https://fabric.foxugly.com")
+FLEET_FABRIC_REPO = _env("FLEET_FABRIC_REPO", "Foxugly/Fabric")
 
 REST_FRAMEWORK = {
     # SimpleJWT only: a short-lived access token kept in the SPA's memory, the
@@ -246,7 +253,12 @@ SPECTACULAR_SETTINGS = {
     "TITLE": "Fleet API",
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
-    "ENUM_NAME_OVERRIDES": {"BlockerKindEnum": "apps.api.serializers.BLOCKER_KINDS"},
+    "ENUM_NAME_OVERRIDES": {
+        "BlockerKindEnum": "apps.api.serializers.BLOCKER_KINDS",
+        # Two `state` enums (cells, deadlines): keep the cells' historical name.
+        "StateEnum": "apps.api.serializers.STATES",
+        "DeadlineStateEnum": "apps.api.serializers.DEADLINE_STATES",
+    },
     # The schema reveals the API surface: same JWT as everything else.
     "SERVE_PERMISSIONS": ["rest_framework.permissions.IsAuthenticated"],
     "SERVE_AUTHENTICATION": [

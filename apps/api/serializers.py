@@ -36,9 +36,16 @@ class OverviewBoxSerializer(serializers.Serializer):
     box = CellSerializer()
 
 
+class OverviewDeadlinesSerializer(serializers.Serializer):
+    soon = serializers.IntegerField()
+    past = serializers.IntegerField()
+
+
 class OverviewSerializer(serializers.Serializer):
     generated_at = serializers.DateTimeField()
     box = OverviewBoxSerializer()
+    #: How many deadlines are close (< 60 days) or passed: the banner's counts.
+    deadlines = OverviewDeadlinesSerializer()
     sites = OverviewSiteSerializer(many=True)
 
 
@@ -219,3 +226,53 @@ class AppChoicesSerializer(serializers.Serializer):
         ),
         help_text="Fields whose source failed or is not configured (list empty).",
     )
+
+
+class FabricAgentSerializer(serializers.Serializer):
+    """`data`: {expected: {repo, branch, version, commits}, agents: [{name, status,
+    online, version, commit, up_to_date (true/false/null), reason, last_*_at}]}."""
+
+    cell = CellSerializer()
+    data = serializers.JSONField(allow_null=True)
+    collected_at = serializers.DateTimeField(allow_null=True)
+    ok = serializers.BooleanField(allow_null=True)
+    error = serializers.CharField(allow_blank=True)
+
+
+DEADLINE_STATES = ["ok", "soon", "past"]
+
+
+class DeadlineSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    label = serializers.CharField()
+    due_on = serializers.DateField()
+    note = serializers.CharField(allow_blank=True)
+    #: Days until `due_on` (negative once passed), in the server's local date.
+    days_left = serializers.IntegerField()
+    #: past: passed; soon: less than SOON_DAYS (60) days left; ok otherwise.
+    state = serializers.ChoiceField(choices=DEADLINE_STATES)
+    updated_at = serializers.DateTimeField()
+
+
+class DeadlineWriteSerializer(serializers.Serializer):
+    """Body of create/update: the fields plus a fresh `totp_code`."""
+
+    label = serializers.CharField(max_length=120)
+    due_on = serializers.DateField()
+    note = serializers.CharField(max_length=300, allow_blank=True, required=False)
+    totp_code = serializers.CharField(write_only=True)
+
+    def validate_label(self, value: str) -> str:
+        return _clean_text(value, "label")
+
+    def validate_note(self, value: str) -> str:
+        return _clean_text(value, "note", allow_blank=True)
+
+
+def _clean_text(value: str, field: str, *, allow_blank: bool = False) -> str:
+    value = value.strip()
+    if not value and not allow_blank:
+        raise serializers.ValidationError("This field may not be blank.")
+    if any(ord(ch) < 32 and ch not in "\n\t" for ch in value):
+        raise serializers.ValidationError("Control characters are not allowed.")
+    return value

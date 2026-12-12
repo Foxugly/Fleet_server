@@ -17,8 +17,10 @@ from apps.inventory.loader import Site, load_inventory
 from apps.inventory.models import App
 
 from . import status
+from .deadline_views import deadline_counts
 from .serializers import (
     BoxSerializer,
+    FabricAgentSerializer,
     OverviewSerializer,
     QueuedSerializer,
     SiteDetailSerializer,
@@ -36,6 +38,7 @@ REFRESH_TASKS = {
     "sentry": "collect_sentry",
     "box": "collect_box_task",
     "deps": "collect_deps",
+    "agent": "collect_fabric_agent_task",
 }
 
 
@@ -79,6 +82,7 @@ class OverviewView(APIView):
             {
                 "generated_at": now.isoformat(),
                 "box": {"box": status.cell("box", ["box"], now)},
+                "deadlines": deadline_counts(),
                 "sites": sites,
             }
         )
@@ -154,6 +158,19 @@ class BoxView(APIView):
             {
                 "cell": status.cell("box", ["box"], timezone.now()),
                 **_subject_view("box", "box"),
+            }
+        )
+
+
+class FabricAgentView(APIView):
+    @extend_schema(
+        operation_id="fabric_agent_retrieve", responses=FabricAgentSerializer
+    )
+    def get(self, request: Request) -> Response:
+        return Response(
+            {
+                "cell": status.cell("agent", ["fabric"], timezone.now()),
+                **_subject_view("agent", "fabric"),
             }
         )
 
