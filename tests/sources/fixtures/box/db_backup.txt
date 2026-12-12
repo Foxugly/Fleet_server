@@ -1,0 +1,3 @@
+result=success
+exit=exited/0
+finished=2026-12-13T02:05:12Z

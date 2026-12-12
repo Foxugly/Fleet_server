@@ -255,9 +255,12 @@ SPECTACULAR_SETTINGS = {
     "SERVE_INCLUDE_SCHEMA": False,
     "ENUM_NAME_OVERRIDES": {
         "BlockerKindEnum": "apps.api.serializers.BLOCKER_KINDS",
-        # Two `state` enums (cells, deadlines): keep the cells' historical name.
+        # Several `state` enums (cells, deadlines, backups): cells keep the old name.
         "StateEnum": "apps.api.serializers.STATES",
         "DeadlineStateEnum": "apps.api.serializers.DEADLINE_STATES",
+        "BackupStateEnum": "apps.api.backups.BACKUP_STATES",
+        "DbDumpReasonEnum": "apps.api.backups.DB_DUMP_REASONS",
+        "SnapshotReasonEnum": "apps.api.backups.SNAPSHOT_REASONS",
     },
     # The schema reveals the API surface: same JWT as everything else.
     "SERVE_PERMISSIONS": ["rest_framework.permissions.IsAuthenticated"],

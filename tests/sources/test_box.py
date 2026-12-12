@@ -1,3 +1,4 @@
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -84,6 +85,8 @@ def _patch(monkeypatch, tmp_path, outputs, calls):
     monkeypatch.setattr(box, "REBOOT_REQUIRED", tmp_path / "reboot-required")
     monkeypatch.setattr(box, "REBOOT_PKGS", tmp_path / "reboot-required.pkgs")
     monkeypatch.setattr(box, "NEEDRESTART", tmp_path / "needrestart")
+    monkeypatch.setattr(box, "DB_BACKUP", tmp_path / "db-backup")
+    monkeypatch.setattr(box, "SNAPSHOTS", tmp_path / "snapshots")
 
 
 def _ok():
@@ -185,3 +188,115 @@ def test_collect_box_needrestart(monkeypatch, tmp_path):
     assert data["services"][0] == "nginx.service"
     assert data["kernel"] == "current"
     assert data["checked_at"].endswith("+00:00")
+
+
+# --- backups (files written by root timers, read only here) -----------------
+
+
+def test_parse_db_backup():
+    assert box.parse_db_backup(fx("db_backup.txt")) == {
+        "result": "success",
+        "exit": "exited/0",
+        "finished": "2026-12-13T02:05:12+00:00",
+    }
+
+
+def test_parse_db_backup_failure_and_odd_exit():
+    text = "result=exit-code\nexit=bad value; rm\nfinished=2026-12-13T02:05:12Z\n"
+    assert box.parse_db_backup(text) == {
+        "result": "exit-code",
+        "exit": "",
+        "finished": "2026-12-13T02:05:12+00:00",
+    }
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        "garbage\x00\x01",
+        "exit=exited/0\nfinished=2026-12-13T02:05:12Z\n",  # no result
+        "result=success\n",  # no finished
+        "result=success\nfinished=yesterday\n",
+        "result=succ ess!\nfinished=2026-12-13T02:05:12Z\n",
+        "result=success\nfinished=2026-12-13T02:05:12\n",  # naive timestamp
+    ],
+)
+def test_parse_db_backup_garbled(text):
+    with pytest.raises(SourceError, match="db-backup"):
+        box.parse_db_backup(text)
+
+
+def test_parse_snapshots():
+    assert box.parse_snapshots(fx("snapshots.json")) == {
+        "checked_at": "2026-12-13T08:00:03+00:00",
+        "error": "",
+        "policy_state": "ENABLED",
+        "policy_status": "ENABLED",
+        "latest": {
+            "id": "snap-0123456789abcdef0",
+            "state": "completed",
+            "start_time": "2026-12-13T02:31:10+00:00",
+        },
+        "count": 1,
+    }
+
+
+def test_parse_snapshots_latest_null_and_error():
+    data = box.parse_snapshots(
+        '{"checked_at": "2026-12-13T08:00:03Z", "policy_state": "ERROR",'
+        ' "policy_status": "role cannot be assumed", "latest": null, "count": 0}'
+    )
+    assert data["latest"] is None and data["count"] == 0
+    assert data["policy_state"] == "ERROR"
+    message = "AccessDenied" + chr(7) + " " + "x" * 400  # a control character
+    failed = box.parse_snapshots(
+        json.dumps({"checked_at": "2026-12-13T08:00:03Z", "error": message})
+    )
+    assert failed["error"].startswith("AccessDenied x")
+    assert len(failed["error"]) == 200
+    assert failed["latest"] is None and failed["policy_state"] == ""
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        "{not json",
+        "[]",
+        '{"policy_state": "ENABLED"}',  # no checked_at
+        '{"checked_at": "soon"}',
+        '{"checked_at": "2026-12-13T08:00:03Z", "latest": "snap-1"}',
+        '{"checked_at": "2026-12-13T08:00:03Z", "latest": {"state": "completed"}}',
+        '{"checked_at": "2026-12-13T08:00:03Z", "count": "one"}',
+        '{"checked_at": "2026-12-13T08:00:03Z", "policy_state": 3}',
+    ],
+)
+def test_parse_snapshots_garbled(text):
+    with pytest.raises(SourceError, match="snapshots"):
+        box.parse_snapshots(text)
+
+
+def test_collect_box_backups(monkeypatch, tmp_path):
+    _patch(monkeypatch, tmp_path, _ok(), [])
+    # Timers not run yet: both unknown, not an error.
+    assert box.collect_box()["backups"] == {"db_dumps": None, "snapshots": None}
+    (tmp_path / "db-backup").write_text(fx("db_backup.txt"))
+    (tmp_path / "snapshots").write_text(fx("snapshots.json"))
+    data = box.collect_box()["backups"]
+    assert data["db_dumps"]["result"] == "success"
+    assert data["snapshots"]["latest"]["state"] == "completed"
+
+
+def test_collect_box_garbled_backup_file_fails(monkeypatch, tmp_path):
+    _patch(monkeypatch, tmp_path, _ok(), [])
+    (tmp_path / "snapshots").write_text("{oops")
+    with pytest.raises(SourceError, match="snapshots"):
+        box.collect_box()
+
+
+def test_collect_box_unreadable_backup_file_fails(monkeypatch, tmp_path):
+    _patch(monkeypatch, tmp_path, _ok(), [])
+    (tmp_path / "db-backup").mkdir()  # reading a directory raises an OSError
+    with pytest.raises(SourceError, match="db-backup file unreadable"):
+        box.collect_box()
