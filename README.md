@@ -177,6 +177,16 @@ collector only reads `/var/lib/fleet-box/needrestart`, written by root's `fleet-
 timer (every 15 min and after each dpkg run; sources in foxugly-ops `tools/needrestart/`).
 No file (timer not installed) = `needrestart: null`, nothing counted.
 
+Backups (« Sauvegardes », `apps/api/backups.py`, computed at read time in `/box/` `backups`
+and `/overview/` `backups.state`; not part of the box cell). The box collector reads two files
+root writes: `/var/lib/fleet-box/db-backup` (key=value `result`, `exit`, `finished`, after each
+weekly pg_dump -> S3 run) and `/var/lib/fleet-box/snapshots` (JSON from the daily DLM check:
+`checked_at`, `policy_state`, `latest`, `count`, or `error`). A missing file is `warn`
+(unknown); an unreadable or garbled one fails the box collection, like needrestart.
+DB dumps: `bad` when `result` is not `success` or the run is older than 8 days. Snapshots:
+`bad` on a checker error, a policy not `ENABLED`, no snapshot, a snapshot in `error` or one
+older than 8 days; `warn` when the checker is silent for more than 2 days. Overall = worst.
+
 Blocked updates: the deps collector marks an outdated item `blocked_by` when an installed
 package holds it back, i.e. its constraint on the item accepts the current version but not
 the latest (e.g. `typescript` 7 while `@angular/compiler-cli` 22 declares `>=6.0 <6.1`).

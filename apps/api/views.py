@@ -17,6 +17,7 @@ from apps.inventory.loader import Site, load_inventory
 from apps.inventory.models import App
 
 from . import status
+from .backups import backups_health
 from .deadline_views import deadline_counts
 from .serializers import (
     BoxSerializer,
@@ -56,6 +57,11 @@ def _iso(snapshot: Any) -> str | None:
     return snapshot.collected_at.isoformat() if snapshot else None
 
 
+def _backups(now: Any) -> dict[str, Any]:
+    good = store.latest_ok("box", "box")
+    return backups_health(good.data.get("backups") if good else None, now)
+
+
 def _subject_view(source: str, subject: str) -> dict[str, Any]:
     latest = store.latest(source, subject)
     good = store.latest_ok(source, subject)
@@ -83,6 +89,7 @@ class OverviewView(APIView):
                 "generated_at": now.isoformat(),
                 "box": {"box": status.cell("box", ["box"], now)},
                 "deadlines": deadline_counts(),
+                "backups": {"state": _backups(now)["state"]},
                 "sites": sites,
             }
         )
@@ -154,9 +161,11 @@ class SiteDetailView(APIView):
 class BoxView(APIView):
     @extend_schema(operation_id="box_retrieve", responses=BoxSerializer)
     def get(self, request: Request) -> Response:
+        now = timezone.now()
         return Response(
             {
-                "cell": status.cell("box", ["box"], timezone.now()),
+                "cell": status.cell("box", ["box"], now),
+                "backups": _backups(now),
                 **_subject_view("box", "box"),
             }
         )

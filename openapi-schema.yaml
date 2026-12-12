@@ -806,6 +806,29 @@ components:
       - actions_allowed
       - deployed
       - totp_code
+    BackupStateEnum:
+      enum:
+      - ok
+      - warn
+      - bad
+      type: string
+      description: |-
+        * `ok` - ok
+        * `warn` - warn
+        * `bad` - bad
+    Backups:
+      type: object
+      properties:
+        state:
+          $ref: '#/components/schemas/BackupStateEnum'
+        db_dumps:
+          $ref: '#/components/schemas/DbDumps'
+        snapshots:
+          $ref: '#/components/schemas/DiskSnapshots'
+      required:
+      - db_dumps
+      - snapshots
+      - state
     BlockerKindEnum:
       enum:
       - package
@@ -821,6 +844,8 @@ components:
       properties:
         cell:
           $ref: '#/components/schemas/Cell'
+        backups:
+          $ref: '#/components/schemas/Backups'
         data:
           nullable: true
         collected_at:
@@ -833,6 +858,7 @@ components:
         error:
           type: string
       required:
+      - backups
       - cell
       - collected_at
       - data
@@ -865,6 +891,42 @@ components:
       - error
       - notes
       - reason
+      - state
+    DbDumpReasonEnum:
+      enum:
+      - ok
+      - unknown
+      - failed
+      - old
+      type: string
+      description: |-
+        * `ok` - ok
+        * `unknown` - unknown
+        * `failed` - failed
+        * `old` - old
+    DbDumps:
+      type: object
+      description: Last weekly pg_dump -> S3 run; the fields are null while unknown.
+      properties:
+        state:
+          $ref: '#/components/schemas/BackupStateEnum'
+        reason:
+          $ref: '#/components/schemas/DbDumpReasonEnum'
+        result:
+          type: string
+          nullable: true
+        exit:
+          type: string
+          nullable: true
+        finished:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - exit
+      - finished
+      - reason
+      - result
       - state
     Deadline:
       type: object
@@ -923,6 +985,42 @@ components:
       - due_on
       - label
       - totp_code
+    DiskSnapshots:
+      type: object
+      description: Daily check of the DLM policy and its latest automatic snapshot.
+      properties:
+        state:
+          $ref: '#/components/schemas/BackupStateEnum'
+        reason:
+          $ref: '#/components/schemas/SnapshotReasonEnum'
+        checked_at:
+          type: string
+          format: date-time
+          nullable: true
+        error:
+          type: string
+        policy_state:
+          type: string
+          nullable: true
+        policy_status:
+          type: string
+          nullable: true
+        latest:
+          allOf:
+          - $ref: '#/components/schemas/LatestSnapshot'
+          nullable: true
+        count:
+          type: integer
+          nullable: true
+      required:
+      - checked_at
+      - count
+      - error
+      - latest
+      - policy_state
+      - policy_status
+      - reason
+      - state
     Error:
       type: object
       properties:
@@ -958,6 +1056,20 @@ components:
       - data
       - error
       - ok
+    LatestSnapshot:
+      type: object
+      properties:
+        id:
+          type: string
+        state:
+          type: string
+        start_time:
+          type: string
+          format: date-time
+      required:
+      - id
+      - start_time
+      - state
     Login:
       type: object
       properties:
@@ -1037,15 +1149,25 @@ components:
           $ref: '#/components/schemas/OverviewBox'
         deadlines:
           $ref: '#/components/schemas/OverviewDeadlines'
+        backups:
+          $ref: '#/components/schemas/OverviewBackups'
         sites:
           type: array
           items:
             $ref: '#/components/schemas/OverviewSite'
       required:
+      - backups
       - box
       - deadlines
       - generated_at
       - sites
+    OverviewBackups:
+      type: object
+      properties:
+        state:
+          $ref: '#/components/schemas/BackupStateEnum'
+      required:
+      - state
     OverviewBox:
       type: object
       properties:
@@ -1179,6 +1301,26 @@ components:
       - github
       - health
       - sentry
+    SnapshotReasonEnum:
+      enum:
+      - ok
+      - unknown
+      - error
+      - policy
+      - no_snapshot
+      - snapshot_error
+      - old
+      - stalled
+      type: string
+      description: |-
+        * `ok` - ok
+        * `unknown` - unknown
+        * `error` - error
+        * `policy` - policy
+        * `no_snapshot` - no_snapshot
+        * `snapshot_error` - snapshot_error
+        * `old` - old
+        * `stalled` - stalled
     SourceDetail:
       type: object
       properties:

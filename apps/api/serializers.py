@@ -1,5 +1,7 @@
 from rest_framework import serializers
 
+from .backups import BACKUP_STATES, DB_DUMP_REASONS, SNAPSHOT_REASONS
+
 STATES = ["green", "orange", "red", "stale", "error", "none"]
 #: `UpdateBlocker.kind`; named `BlockerKindEnum` in the schema (settings).
 BLOCKER_KINDS = ["package", "hold", "cap"]
@@ -41,11 +43,17 @@ class OverviewDeadlinesSerializer(serializers.Serializer):
     past = serializers.IntegerField()
 
 
+class OverviewBackupsSerializer(serializers.Serializer):
+    state = serializers.ChoiceField(choices=BACKUP_STATES)
+
+
 class OverviewSerializer(serializers.Serializer):
     generated_at = serializers.DateTimeField()
     box = OverviewBoxSerializer()
     #: How many deadlines are close (< 60 days) or passed: the banner's counts.
     deadlines = OverviewDeadlinesSerializer()
+    #: Worst of the DB dumps and disk snapshots (banner when warn or bad).
+    backups = OverviewBackupsSerializer()
     sites = OverviewSiteSerializer(many=True)
 
 
@@ -78,8 +86,47 @@ class SiteDetailSerializer(serializers.Serializer):
     sources = SiteSourcesSerializer()
 
 
+class DbDumpsSerializer(serializers.Serializer):
+    """Last weekly pg_dump -> S3 run; the fields are null while unknown."""
+
+    state = serializers.ChoiceField(choices=BACKUP_STATES)
+    reason = serializers.ChoiceField(choices=DB_DUMP_REASONS)
+    #: systemd's $SERVICE_RESULT (success, exit-code, timeout, signal...).
+    result = serializers.CharField(allow_null=True)
+    exit = serializers.CharField(allow_null=True, allow_blank=True)
+    finished = serializers.DateTimeField(allow_null=True)
+
+
+class LatestSnapshotSerializer(serializers.Serializer):
+    id = serializers.CharField(allow_blank=True)
+    state = serializers.CharField()
+    start_time = serializers.DateTimeField()
+
+
+class DiskSnapshotsSerializer(serializers.Serializer):
+    """Daily check of the DLM policy and its latest automatic snapshot."""
+
+    state = serializers.ChoiceField(choices=BACKUP_STATES)
+    reason = serializers.ChoiceField(choices=SNAPSHOT_REASONS)
+    checked_at = serializers.DateTimeField(allow_null=True)
+    #: The checker's own failure (untrusted plain text, capped), else "".
+    error = serializers.CharField(allow_blank=True)
+    policy_state = serializers.CharField(allow_null=True, allow_blank=True)
+    policy_status = serializers.CharField(allow_null=True, allow_blank=True)
+    latest = LatestSnapshotSerializer(allow_null=True)
+    count = serializers.IntegerField(allow_null=True)
+
+
+class BackupsSerializer(serializers.Serializer):
+    state = serializers.ChoiceField(choices=BACKUP_STATES)
+    db_dumps = DbDumpsSerializer()
+    snapshots = DiskSnapshotsSerializer()
+
+
 class BoxSerializer(serializers.Serializer):
     cell = CellSerializer()
+    #: Computed from the latest good box snapshot (« Sauvegardes » card).
+    backups = BackupsSerializer()
     data = serializers.JSONField(allow_null=True)
     collected_at = serializers.DateTimeField(allow_null=True)
     ok = serializers.BooleanField(allow_null=True)
