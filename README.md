@@ -96,7 +96,7 @@ Auth
 - `AUTH_REFRESH_COOKIE_NAME` (fleet_refresh), `AUTH_REFRESH_COOKIE_SECURE` (true).
 - Throttles: `THROTTLE_ANON` (60/min), `THROTTLE_USER` (300/min), `THROTTLE_LOGIN` (10/hour),
   `THROTTLE_LOGIN_USERNAME` (20/hour), `THROTTLE_MFA` (5/min), `THROTTLE_MFA_USER` (5/min),
-  `THROTTLE_REFRESH` (6/min, manual refresh).
+  `THROTTLE_REFRESH` (6/min, manual refresh), `THROTTLE_AGENT` (6/min per read token, Claude's snapshot).
 
 Redis / Celery
 - `REDIS_URL` (redis://127.0.0.1:6379/12): broker and results; Redis db 12 is Fleet's. When set
@@ -246,4 +246,23 @@ Edit `requirements.in`, then regenerate the lock:
   (TLS expiry is probed over the network, locks are fetched from GitHub).
 - In prod it runs as the unprivileged user `fleet` (plan 3); secrets come from SSM
   `/fleet/prod` into `/run/fleet/.env`.
-- Every API route except login/MFA/refresh requires a JWT; TOTP is mandatory.
+- Every API route except login/MFA/refresh and `agent/` requires a JWT; TOTP is mandatory.
+
+## Claude read access
+
+Claude reads the fleet in one call, without the dashboard's password + TOTP:
+
+- `GET /api/v1/agent/snapshot/`: `overview`, `updates` (scope `all`: locked → latest
+  versions, Dependabot alerts, linked PRs and `[fleet]` issues, `blocked_by`, `held`),
+  `box`, `fabric_agent`; `GET /api/v1/agent/sites/<slug>/`: one site's detail. Same bodies
+  as the SPA (`apps/api/builders.py`); nothing is collected or written.
+- Auth (`apps/api_auth/read_token.py`): a `fleetro_…` bearer token (`ReadToken`, only its
+  SHA-256 stored), accepted **only** from `127.0.0.1`/`::1` without `X-Forwarded-For` /
+  `X-Real-IP`; nginx returns 404 on `/api/v1/agent/`. Every refusal is a 404; the JWT is not
+  accepted there and the token is accepted nowhere else. Each call is logged
+  (`agent read: token=<name> path=<path>`) and sets `last_used_at`.
+- Two factors: the box's SSH key and the token file `/home/ubuntu/.fleet-agent-hdr`
+  (`600 ubuntu`), which no app user can read. Claude calls
+  `ssh … "curl -sf -H @/home/ubuntu/.fleet-agent-hdr http://127.0.0.1:8014/api/v1/agent/snapshot/"`.
+- Tokens: `manage.py read_token create <name> [--header]` (shown once), `list`, `revoke <name>`.
+  Install / revoke on the box: `deploy/README.md` « Claude read token ».

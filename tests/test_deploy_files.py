@@ -343,3 +343,13 @@ def test_ci_checks_the_gunicorn_config_from_the_unit():
     )
     assert extract in ci
     assert 'python -m gunicorn --check-config "${args[@]}"' in ci
+
+
+def test_nginx_blocks_agent_prefix() -> None:
+    """Claude's read token is local-only: the public vhost never proxies agent/."""
+    text = _read(DEPLOY / "nginx" / "fleet-api.foxugly.com")
+    match = re.search(r"location \^~ /api/v1/agent/ \{([^}]*)\}", text)
+    assert match, "missing: location ^~ /api/v1/agent/ { return 404; }"
+    body = match.group(1)
+    assert "return 404;" in body
+    assert "proxy_pass" not in body

@@ -14,6 +14,8 @@ box, dependency locks), Celery beat, read API behind password + TOTP. Fleet-wide
 - Fabric agent card: `sources/fabric_agent.py` reads Fabric's `/api/v1/fleet/agents/`
   (`FLEET_FABRIC_TOKEN`) and compares the agent's `+g<commit>` with GitHub `main` (README « Fabric agent »).
 - Deadlines: writes need a fresh `totp_code` like the inventory; seed in `reminders.0002`.
+- Claude read access: `apps/api/agent_views.py` (`agent/`, local read token, 404 otherwise),
+  bodies shared with the SPA in `apps/api/builders.py`; `read_token` command (README « Claude read access »).
 
 ## Commands (Windows)
 
