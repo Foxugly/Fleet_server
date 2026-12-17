@@ -1,6 +1,6 @@
 # Accès lecture pour Claude (« snapshot » de la flotte) — design
 
-Date : 2026-12-17 · Statut : **à valider par Renaud**
+Date : 2026-12-17 · Statut : **validé par Renaud le 2026-12-17**
 
 ## Intention
 
