@@ -195,7 +195,8 @@ fleet_manage reset_mfa <username>         # lost phone or lockout: re-enrol at n
 ```
 
 **Claude read token** (README « Claude read access »). The token goes straight from the
-command into the header file: it never appears in the SSH session's output nor on the PC.
+command into the header file (`--header` also writes the `Host` and `X-Forwarded-Proto` lines
+PROD needs): it never appears in the SSH session's output nor on the PC.
 `fleet_manage` uses `--pty`, which would mix stderr into the pipe, so this uses `--pipe`:
 
 ```bash

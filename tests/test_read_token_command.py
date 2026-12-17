@@ -7,6 +7,7 @@ import re
 import pytest
 from django.core.cache import cache
 from django.core.management import CommandError, call_command
+from django.test import Client, override_settings
 from rest_framework.test import APIClient
 
 from apps.api_auth.models import ReadToken
@@ -31,7 +32,33 @@ def test_create_prints_token_once_and_stores_hash() -> None:
 @pytest.mark.django_db
 def test_create_header_format() -> None:
     out, err = _run("create", "claude", "--header")
-    assert re.fullmatch(r"Authorization: Bearer fleetro_[A-Za-z0-9_-]{43}\n", out)
+    assert re.fullmatch(
+        r"Authorization: Bearer fleetro_[A-Za-z0-9_-]{43}\n"
+        r"Host: fleet-api\.foxugly\.com\n"
+        r"X-Forwarded-Proto: https\n",
+        out,
+    )
+
+
+@pytest.mark.django_db
+@override_settings(
+    DEBUG=False,
+    ALLOWED_HOSTS=["fleet-api.foxugly.com"],
+    SECURE_SSL_REDIRECT=True,
+    SECURE_PROXY_SSL_HEADER=("HTTP_X_FORWARDED_PROTO", "https"),
+)
+def test_header_file_works_under_prod_settings(inventory: None) -> None:
+    """The documented `curl -H @file http://127.0.0.1:8014/...` with PROD settings:
+    without Host and X-Forwarded-Proto, Django answers 400 (DisallowedHost) or
+    301 (SSL redirect) before the view."""
+    cache.clear()
+    out, _ = _run("create", "claude", "--header")
+    meta = {"REMOTE_ADDR": "127.0.0.1"}
+    for line in out.splitlines():
+        key, value = line.split(": ", 1)
+        meta["HTTP_" + key.upper().replace("-", "_")] = value
+    resp = Client(**meta).get("/api/v1/agent/snapshot/")
+    assert resp.status_code == 200, resp.status_code
 
 
 @pytest.mark.django_db

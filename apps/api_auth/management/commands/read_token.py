@@ -7,6 +7,9 @@ from django.utils import timezone
 from apps.api_auth.models import ReadToken
 from apps.api_auth.read_token import issue
 
+#: The vhost Django serves in PROD (ALLOWED_HOSTS, deploy/ssm-cloudshell.sh).
+PUBLIC_HOST = "fleet-api.foxugly.com"
+
 
 class Command(BaseCommand):
     help = (
@@ -21,7 +24,7 @@ class Command(BaseCommand):
         create.add_argument(
             "--header",
             action="store_true",
-            help="Print only 'Authorization: Bearer <token>', for a header file.",
+            help="Print a curl header file: Authorization, Host, X-Forwarded-Proto.",
         )
         sub.add_parser("list", help="Names and dates, never the token.")
         revoke = sub.add_parser("revoke", help="Cut a token's access at once.")
@@ -47,7 +50,12 @@ class Command(BaseCommand):
             current.save(update_fields=["name"])
         _, raw = issue(name)
         if header:
+            # A curl header file for http://127.0.0.1:8014: PROD only accepts the
+            # public Host and redirects anything not marked https by the proxy.
+            # X-Forwarded-Proto is not a proxy marker for the local check.
             self.stdout.write(f"Authorization: Bearer {raw}")
+            self.stdout.write(f"Host: {PUBLIC_HOST}")
+            self.stdout.write("X-Forwarded-Proto: https")
             return
         self.stderr.write("Shown once: store it now, it cannot be read back.")
         self.stdout.write(raw)

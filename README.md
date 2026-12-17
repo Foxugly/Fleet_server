@@ -262,7 +262,9 @@ Claude reads the fleet in one call, without the dashboard's password + TOTP:
   accepted there and the token is accepted nowhere else. Each call is logged
   (`agent read: token=<name> path=<path>`) and sets `last_used_at`.
 - Two factors: the box's SSH key and the token file `/home/ubuntu/.fleet-agent-hdr`
-  (`600 ubuntu`), which no app user can read. Claude calls
+  (`600 ubuntu`), which no app user can read. It holds the `Authorization`, `Host: fleet-api.foxugly.com`
+  and `X-Forwarded-Proto: https` lines: in PROD Django refuses `Host: 127.0.0.1` (400) and
+  redirects non-https calls (301), as the deploy's health check knows. Claude calls
   `ssh … "curl -sf -H @/home/ubuntu/.fleet-agent-hdr http://127.0.0.1:8014/api/v1/agent/snapshot/"`.
 - Tokens: `manage.py read_token create <name> [--header]` (shown once), `list`, `revoke <name>`.
   Install / revoke on the box: `deploy/README.md` « Claude read token ».
