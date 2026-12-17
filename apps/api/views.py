@@ -1,10 +1,7 @@
 from __future__ import annotations
 
-from typing import Any
-
 from django.core.cache import cache
 from django.http import Http404
-from django.utils import timezone
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status as http
 from rest_framework.request import Request
@@ -12,13 +9,17 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle, UserRateThrottle
 from rest_framework.views import APIView
 
-from apps.collect import store, tasks
-from apps.inventory.loader import Site, load_inventory
-from apps.inventory.models import App
+from apps.collect import tasks
 
-from . import status
-from .backups import backups_health
-from .deadline_views import deadline_counts
+from .builders import (
+    SITE_SOURCES,
+    build_box,
+    build_fabric_agent,
+    build_overview,
+    build_site,
+    build_updates,
+    subjects_for,
+)
 from .serializers import (
     BoxSerializer,
     FabricAgentSerializer,
@@ -27,11 +28,11 @@ from .serializers import (
     SiteDetailSerializer,
     UpdatesSerializer,
 )
-from .updates import group_updates
+
+# Re-exported: seed_demo and its test import them from here.
+__all__ = ["SITE_SOURCES", "subjects_for"]
 
 REFRESH_DEDUPE_SECONDS = 60
-
-SITE_SOURCES = ("health", "github", "sentry", "deps")
 
 REFRESH_TASKS = {
     "health": "collect_health",
@@ -43,56 +44,10 @@ REFRESH_TASKS = {
 }
 
 
-def subjects_for(site: Site, source: str) -> list[str]:
-    if source == "health":
-        return list(site.vhosts)
-    if source == "github":
-        return list(site.repos)
-    if source == "sentry":
-        return list(site.sentry_projects)
-    return [*site.python_locks, *site.npm_locks]
-
-
-def _iso(snapshot: Any) -> str | None:
-    return snapshot.collected_at.isoformat() if snapshot else None
-
-
-def _backups(now: Any) -> dict[str, Any]:
-    good = store.latest_ok("box", "box")
-    return backups_health(good.data.get("backups") if good else None, now)
-
-
-def _subject_view(source: str, subject: str) -> dict[str, Any]:
-    latest = store.latest(source, subject)
-    good = store.latest_ok(source, subject)
-    return {
-        "data": good.data if good else None,
-        "collected_at": _iso(good),
-        "ok": latest.ok if latest else None,
-        "error": latest.error if latest else "",
-    }
-
-
 class OverviewView(APIView):
     @extend_schema(operation_id="overview_retrieve", responses=OverviewSerializer)
     def get(self, request: Request) -> Response:
-        now = timezone.now()
-        sites = []
-        for site in load_inventory():
-            cells = {
-                s: status.cell(s, subjects_for(site, s), now) for s in SITE_SOURCES
-            }
-            sites.append({"slug": site.slug, "deployed": site.deployed, "cells": cells})
-        sites.sort(key=lambda s: (status.worst_rank(s["cells"]), s["slug"]))
-        return Response(
-            {
-                "generated_at": now.isoformat(),
-                "box": {"box": status.cell("box", ["box"], now)},
-                "deadlines": deadline_counts(),
-                "backups": {"state": _backups(now)["state"]},
-                "sites": sites,
-            }
-        )
+        return Response(build_overview())
 
 
 class UpdatesView(APIView):
@@ -110,65 +65,19 @@ class UpdatesView(APIView):
         ],
     )
     def get(self, request: Request) -> Response:
-        min_sites = 1 if request.query_params.get("scope") == "all" else 2
-        sites = load_inventory()
-        locks = [lock for site in sites for lock in subjects_for(site, "deps")]
-        repos = [repo for site in sites for repo in site.repos]
-        deps = {k: v.data for k, v in store.latest_ok_many("deps", locks).items()}
-        github = store.latest_ok_many("github", repos)
-        alerts = {k: v.data.get("dependabot_alerts") or [] for k, v in github.items()}
-        prs = {k: v.data.get("prs") or [] for k, v in github.items()}
-        issues = {k: v.data.get("issues") or [] for k, v in github.items()}
-        return Response(
-            {
-                "generated_at": timezone.now().isoformat(),
-                "groups": group_updates(
-                    sites, deps, alerts, prs, issues, min_sites=min_sites
-                ),
-            }
-        )
+        return Response(build_updates(request.query_params.get("scope") or "shared"))
 
 
 class SiteDetailView(APIView):
     @extend_schema(operation_id="site_retrieve", responses=SiteDetailSerializer)
     def get(self, request: Request, slug: str) -> Response:
-        # An archived app still answers, so its history stays readable.
-        app = App.objects.filter(slug=slug).first()
-        if app is None:
-            raise Http404
-        site = app.to_site()
-        now = timezone.now()
-        sources: dict[str, Any] = {}
-        for source in SITE_SOURCES:
-            subjects = subjects_for(site, source)
-            sources[source] = {
-                "cell": status.cell(source, subjects, now),
-                "items": {s: _subject_view(source, s) for s in subjects},
-            }
-        return Response(
-            {
-                "slug": site.slug,
-                "archived": app.archived,
-                "repos": list(site.repos),
-                "vhosts": list(site.vhosts),
-                "deployed": site.deployed,
-                "actions_allowed": site.actions_allowed,
-                "sources": sources,
-            }
-        )
+        return Response(build_site(slug))
 
 
 class BoxView(APIView):
     @extend_schema(operation_id="box_retrieve", responses=BoxSerializer)
     def get(self, request: Request) -> Response:
-        now = timezone.now()
-        return Response(
-            {
-                "cell": status.cell("box", ["box"], now),
-                "backups": _backups(now),
-                **_subject_view("box", "box"),
-            }
-        )
+        return Response(build_box())
 
 
 class FabricAgentView(APIView):
@@ -176,12 +85,7 @@ class FabricAgentView(APIView):
         operation_id="fabric_agent_retrieve", responses=FabricAgentSerializer
     )
     def get(self, request: Request) -> Response:
-        return Response(
-            {
-                "cell": status.cell("agent", ["fabric"], timezone.now()),
-                **_subject_view("agent", "fabric"),
-            }
-        )
+        return Response(build_fabric_agent())
 
 
 class RefreshView(APIView):

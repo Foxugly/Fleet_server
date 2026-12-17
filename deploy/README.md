@@ -194,6 +194,26 @@ fleet_manage create_operator <username>   # once; prompts for the password (need
 fleet_manage reset_mfa <username>         # lost phone or lockout: re-enrol at next sign-in
 ```
 
+**Claude read token** (README « Claude read access »). The token goes straight from the
+command into the header file (`--header` also writes the `Host` and `X-Forwarded-Proto` lines
+PROD needs): it never appears in the SSH session's output nor on the PC.
+`fleet_manage` uses `--pty`, which would mix stderr into the pipe, so this uses `--pipe`:
+
+```bash
+fleet_manage_raw() {
+  sudo systemd-run --quiet --pipe --wait --collect --uid=fleet --gid=fleet \
+    -p EnvironmentFile=/run/fleet/.env -p WorkingDirectory=/srv/fleet/Fleet_server \
+    /srv/fleet/Fleet_server/.venv/bin/python manage.py "$@"
+}
+fleet_manage_raw read_token create claude --header \
+  | sudo install -m 600 -o ubuntu -g ubuntu /dev/stdin /home/ubuntu/.fleet-agent-hdr
+curl -s -o /dev/null -w '%{http_code}\n' -H @/home/ubuntu/.fleet-agent-hdr \
+  http://127.0.0.1:8014/api/v1/agent/snapshot/                        # 200
+curl -s -o /dev/null -w '%{http_code}\n' https://fleet-api.foxugly.com/api/v1/agent/snapshot/  # 404
+fleet_manage_raw read_token list
+# Revoke: fleet_manage_raw read_token revoke claude && sudo rm /home/ubuntu/.fleet-agent-hdr
+```
+
 **Secret rotation.** Change the value in SSM (`/fleet/prod/<NAME>`), then:
 
 ```bash

@@ -67,3 +67,28 @@ class MfaRecoveryCode(models.Model):
     def __str__(self) -> str:
         state = "used" if self.used_at else "unused"
         return f"recovery code of {self.user_id} ({state})"
+
+
+class ReadToken(models.Model):
+    """Read-only token for Claude's local snapshot (`/api/v1/agent/`).
+
+    A second way in that skips the TOTP: read-only, revocable, logged, and only
+    accepted from the box itself (`apps.api_auth.read_token`). Only the SHA-256
+    of the token is stored; the token is shown once, by `read_token create`.
+    """
+
+    name = models.CharField(max_length=64, unique=True)
+    token_hash = models.CharField(max_length=64, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_used_at = models.DateTimeField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "read_tokens"
+
+    def __str__(self) -> str:
+        return f"read token {self.name} ({'active' if self.active else 'revoked'})"
+
+    @property
+    def active(self) -> bool:
+        return self.revoked_at is None

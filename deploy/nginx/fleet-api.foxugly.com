@@ -63,6 +63,12 @@ server {
         proxy_redirect off;
     }
 
+    # Claude's read token (apps/api/agent_views.py) is local-only: it is
+    # called with curl on the box, never through this vhost.
+    location ^~ /api/v1/agent/ {
+        return 404;
+    }
+
     # Read API (/api/v1/), /health/. Collections run in Celery, never in the
     # request, so the default proxy timeouts are enough.
     location / {

@@ -243,6 +243,8 @@ REST_FRAMEWORK = {
         "mfa_user": _env("THROTTLE_MFA_USER", "5/min"),
         # Manual refresh fans out to external APIs.
         "refresh": _env("THROTTLE_REFRESH", "6/min"),
+        # Claude's local read token (apps/api/agent_views.py), per token.
+        "agent": _env("THROTTLE_AGENT", "6/min"),
     },
     # nginx is the single reverse proxy: trust only the last X-Forwarded-For
     # entry, never what the client put there itself.
