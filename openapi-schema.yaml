@@ -3,6 +3,40 @@ info:
   title: Fleet API
   version: 1.0.0
 paths:
+  /api/v1/agent/sites/{slug}/:
+    get:
+      operationId: agent_site_retrieve
+      parameters:
+      - in: path
+        name: slug
+        schema:
+          type: string
+        required: true
+      tags:
+      - agent
+      security:
+      - readToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SiteDetail'
+          description: ''
+  /api/v1/agent/snapshot/:
+    get:
+      operationId: agent_snapshot_retrieve
+      tags:
+      - agent
+      security:
+      - readToken: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentSnapshot'
+          description: ''
   /api/v1/app-choices/:
     get:
       operationId: apps_choices
@@ -619,6 +653,28 @@ paths:
           description: ''
 components:
   schemas:
+    AgentSnapshot:
+      type: object
+      description: 'Claude''s one-call read (`agent/snapshot/`): the SPA bodies, all
+        updates.'
+      properties:
+        generated_at:
+          type: string
+          format: date-time
+        overview:
+          $ref: '#/components/schemas/Overview'
+        updates:
+          $ref: '#/components/schemas/Updates'
+        box:
+          $ref: '#/components/schemas/Box'
+        fabric_agent:
+          $ref: '#/components/schemas/FabricAgent'
+      required:
+      - box
+      - fabric_agent
+      - generated_at
+      - overview
+      - updates
     AppChange:
       type: object
       properties:
@@ -1602,3 +1658,7 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
+    readToken:
+      type: http
+      scheme: bearer
+      bearerFormat: fleetro_…

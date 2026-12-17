@@ -6,5 +6,6 @@ class ApiAuthConfig(AppConfig):
     name = "apps.api_auth"
 
     def ready(self) -> None:
-        # Registers the password-change receiver.
-        from apps.api_auth import sessions  # noqa: F401
+        # sessions: the password-change receiver; schema: the OpenAPI
+        # description of the read-token auth.
+        from apps.api_auth import schema, sessions  # noqa: F401

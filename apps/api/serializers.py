@@ -286,6 +286,16 @@ class FabricAgentSerializer(serializers.Serializer):
     error = serializers.CharField(allow_blank=True)
 
 
+class AgentSnapshotSerializer(serializers.Serializer):
+    """Claude's one-call read (`agent/snapshot/`): the SPA bodies, all updates."""
+
+    generated_at = serializers.DateTimeField()
+    overview = OverviewSerializer()
+    updates = UpdatesSerializer()
+    box = BoxSerializer()
+    fabric_agent = FabricAgentSerializer()
+
+
 DEADLINE_STATES = ["ok", "soon", "past"]
 
 
