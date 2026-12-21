@@ -138,6 +138,7 @@ def test_alert_only_group() -> None:
                 {"site": "b", "repo": "Foxugly/b", "lock": None, "current": None},
             ],
             "security": {"alerts": 2, "max_severity": "critical"},
+            "packages": ["pillow"],
             "branch": "deps/pillow-security",
             "prs": [],
             "progress": "none",
@@ -659,4 +660,120 @@ def test_updates_scope_all_includes_single_app_updates(auth_client: APIClient) -
     groups = auth_client.get("/api/v1/updates/?scope=all").json()["groups"]
     assert [(g["package"], [m["site"] for m in g["members"]]) for g in groups] == [
         ("django", ["alpha"])
+    ]
+
+
+def angular(
+    names: tuple[str, ...], current: str = "22.3.3", latest: str = "22.3.4"
+) -> dict:
+    return {
+        "ecosystem": "npm",
+        "checked": len(names),
+        "outdated": [
+            {
+                "name": n,
+                "current": current,
+                "latest": latest,
+                "kind": "patch",
+                # As the collector reports them: each package's peers pin the others.
+                "blocked_by": [
+                    {
+                        "kind": "package",
+                        "package": o,
+                        "version": current,
+                        "newer": latest,
+                        "range": current,
+                    }
+                    for o in names
+                    if o != n
+                ],
+            }
+            for n in names
+        ],
+    }
+
+
+def test_family_packages_fold_into_one_group() -> None:
+    names = ("@angular/core", "@angular/forms", "@angular/cli", "rxjs")
+    deps = {NPM_A: angular(names), NPM_B: angular(names[:2])}
+    groups = group_updates([site("a", (NPM_A,)), site("b", (NPM_B,))], deps, {})
+
+    family = [g for g in groups if g["package"] == "angular"]
+    assert len(family) == 1
+    g = family[0]
+    assert g["packages"] == ["@angular/core", "@angular/forms"]
+    assert g["branch"] == "deps/angular-22.3.4"
+    assert [m["lock"] for m in g["members"]] == [NPM_A, NPM_B]
+    # The family's own pins do not block it; a pin on a package outside it still does.
+    assert g["blocked"] == {
+        "issues": [],
+        "by": [
+            {
+                "kind": "package",
+                "package": "@angular/cli",
+                "version": "22.3.3",
+                "newer": "22.3.4",
+                "range": "22.3.3",
+                "note": "",
+            },
+            {
+                "kind": "package",
+                "package": "rxjs",
+                "version": "22.3.3",
+                "newer": "22.3.4",
+                "range": "22.3.3",
+                "note": "",
+            },
+        ],
+    }
+    # Tooling keeps its own group (only in one site here, so not shared).
+    assert not [g for g in groups if g["package"].startswith("@angular/")]
+
+
+def test_family_progress_follows_its_branch() -> None:
+    names = ("@angular/core", "@angular/forms")
+    deps = {NPM_A: angular(names), NPM_B: angular(names)}
+    prs = {
+        repo: [
+            {
+                "number": 1,
+                "url": "u",
+                "branch": "deps/angular-22.3.4",
+                "checks": "success",
+            }
+        ]
+        for repo in ("Foxugly/a", "Foxugly/b")
+    }
+    (g,) = group_updates([site("a", (NPM_A,)), site("b", (NPM_B,))], deps, {}, prs)
+    assert (g["package"], g["progress"], g["blocked"]) == ("angular", "possible", None)
+
+
+def test_family_issue_is_read_under_the_family_name() -> None:
+    names = ("@angular/core", "@angular/forms")
+    deps = {NPM_A: angular(names), NPM_B: angular(names)}
+    body = "Fleet-Update: angular 22.3.4\nFleet-Blocked-By: zone.js 0.16.0\n"
+    issues = {"Foxugly/a": [fleet_issue(3, body)]}
+    (g,) = group_updates(
+        [site("a", (NPM_A,)), site("b", (NPM_B,))], deps, {}, {}, issues
+    )
+    assert g["progress"] == "waiting"
+    assert g["blocked"]["issues"][0]["number"] == 3
+
+
+def test_other_versions_and_ecosystems_do_not_fold() -> None:
+    deps = {
+        A_LOCK: {**multi("boto3", "botocore", "requests")},
+        B_LOCK: {**multi("boto3", "botocore", "requests")},
+        NPM_A: angular(("@angular/core",), latest="22.3.4"),
+        NPM_B: angular(("@angular/core",), latest="22.4.0"),
+    }
+    groups = group_updates(
+        [site("a", (A_LOCK, NPM_A)), site("b", (B_LOCK, NPM_B))], deps, {}, min_sites=1
+    )
+    names = sorted((g["package"], g["latest"], tuple(g["packages"])) for g in groups)
+    assert names == [
+        ("angular", "22.3.4", ("@angular/core",)),
+        ("angular", "22.4.0", ("@angular/core",)),
+        ("boto3", "2", ("boto3", "botocore")),
+        ("requests", "2", ("requests",)),
     ]
