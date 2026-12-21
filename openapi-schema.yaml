@@ -1517,6 +1517,10 @@ components:
           nullable: true
         package:
           type: string
+        packages:
+          type: array
+          items:
+            type: string
         latest:
           type: string
           nullable: true
@@ -1551,6 +1555,7 @@ components:
       - latest
       - members
       - package
+      - packages
       - progress
       - prs
       - security

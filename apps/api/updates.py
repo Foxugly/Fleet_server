@@ -16,6 +16,30 @@ KIND_RANK = {"unknown": 0, "patch": 1, "minor": 2, "major": 3}
 SEVERITY_RANK = {"low": 1, "medium": 2, "high": 3, "critical": 4}
 
 
+# Packages released together, pinned to each other's exact version: none moves alone
+# (Angular 22.3.4's forms peers core, common and platform-browser at exactly 22.3.4).
+# Their groups of one version fold into one named after the family: one branch, one PR
+# per repo.
+_ANGULAR_TOOLING = {"@angular/cli", "@angular/build", "@angular/ssr", "@angular/pwa"}
+FAMILIES: tuple[tuple[str, str, Any], ...] = (
+    (
+        "npm",
+        "angular",
+        lambda name: name.startswith("@angular/") and name not in _ANGULAR_TOOLING,
+    ),
+    ("python", "boto3", lambda name: name in ("boto3", "botocore")),
+)
+
+
+def family_of(ecosystem: str | None, name: str) -> str | None:
+    """The family `name` moves with, or None."""
+    key = _key(ecosystem or "", name)
+    for eco, family, member in FAMILIES:
+        if eco == ecosystem and member(key):
+            return family
+    return None
+
+
 def _severity(raw: Any) -> str:
     value = str(raw or "").lower()
     if value == "moderate":
@@ -224,6 +248,57 @@ def _track(
     group.update(branch=branch, prs=found, progress=progress, blocked=blocked)
 
 
+def _fold_families(groups: list[dict]) -> list[dict]:
+    """Every group gets `packages`; the groups of one family and one version become one
+    group named after the family, whose members are the locks of any of its packages.
+    A blocker from the family itself is dropped: the packages move together."""
+    folded: dict[tuple[str, str], dict] = {}
+    out: list[dict] = []
+    for g in groups:
+        family = family_of(g["ecosystem"], g["package"]) if g["latest"] else None
+        if family is None:
+            g["packages"] = [g["package"]]
+            out.append(g)
+            continue
+        key = (family, g["latest"])
+        f = folded.get(key)
+        if f is None:
+            f = folded[key] = {
+                **g,
+                "package": family,
+                "packages": [],
+                "members": [],
+                "_auto_by": [],
+                "_alerts": [],
+            }
+            out.append(f)
+        f["packages"].append(g["package"])
+        f["kind"] = max(f["kind"], g["kind"], key=lambda k: KIND_RANK.get(k or "", 0))
+        seen = {(m["site"], m["lock"]) for m in f["members"]}
+        f["members"] += [m for m in g["members"] if (m["site"], m["lock"]) not in seen]
+        f["_auto_by"] += [
+            b
+            for b in g.get("_auto_by", [])
+            if family_of(g["ecosystem"], str(b.get("package") or "")) != family
+        ]
+        if g["security"]:
+            f["_alerts"].append(g["security"])
+    for f in folded.values():
+        f["packages"].sort()
+        alerts = f.pop("_alerts")
+        f["security"] = (
+            {
+                "alerts": sum(a["alerts"] for a in alerts),
+                "max_severity": max(
+                    (a["max_severity"] for a in alerts), key=SEVERITY_RANK.get
+                ),
+            }
+            if alerts
+            else None
+        )
+    return out
+
+
 def group_updates(
     sites: list[Site],
     deps: dict[str, dict],
@@ -335,6 +410,7 @@ def group_updates(
             }
         )
 
+    groups = _fold_families(groups)
     for g in groups:
         g["members"].sort(key=lambda m: (m["site"], m["lock"] or "", m["repo"]))
 

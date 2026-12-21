@@ -186,6 +186,8 @@ class UpdateBlockedSerializer(serializers.Serializer):
 class UpdateGroupSerializer(serializers.Serializer):
     ecosystem = serializers.CharField(allow_null=True)
     package = serializers.CharField()
+    # What the group moves: [package], or a family's (`apps.api.updates.FAMILIES`).
+    packages = serializers.ListField(child=serializers.CharField())
     latest = serializers.CharField(allow_null=True)
     kind = serializers.CharField(allow_null=True)
     members = UpdateMemberSerializer(many=True)
